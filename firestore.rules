@@ -1,0 +1,236 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-deny all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    // --- Domain Validation Helpers ---
+
+    function isValidStudentProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.studentName is string && data.studentName.size() >= 1 && data.studentName.size() <= 80 &&
+             data.studentClass is int && data.studentClass >= 6 && data.studentClass <= 10 &&
+             data.studyGroup in ['HUMANITIES', 'SCIENCE', 'BUSINESS', 'GENERAL'] &&
+             data.targetGoal in ['A_PLUS', 'GOOD_GRADE', 'PASS'] &&
+             data.dailyTargetHours is number && data.dailyTargetHours >= 1.0 && data.dailyTargetHours <= 16.0 &&
+             (!('freeTimeSlot' in data) || (data.freeTimeSlot is string && data.freeTimeSlot.size() <= 100)) &&
+             (!('parentEmail' in data) || (data.parentEmail is string && data.parentEmail.size() <= 120)) &&
+             data.sscYear is int && data.sscYear >= 2025 && data.sscYear <= 2035 &&
+             data.sscExamCount is int && data.sscExamCount >= 1 && data.sscExamCount <= 20 &&
+             data.voiceEnabled is bool &&
+             data.strictMode is bool &&
+             data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 5000 &&
+             data.totalStudyMinutes is int && data.totalStudyMinutes >= 0 && data.totalStudyMinutes <= 1000000 &&
+             data.missedSessions is int && data.missedSessions >= 0 && data.missedSessions <= 100000 &&
+             (!('lifetimeMemory' in data) || (data.lifetimeMemory is string && data.lifetimeMemory.size() <= 4000));
+    }
+
+    function isValidStudyTask(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.subjectName is string && data.subjectName.size() >= 1 && data.subjectName.size() <= 80 &&
+             data.chapterTitle is string && data.chapterTitle.size() >= 1 && data.chapterTitle.size() <= 120 &&
+             (!('pageRange' in data) || (data.pageRange is string && data.pageRange.size() <= 40)) &&
+             data.allocatedMinutes is int && data.allocatedMinutes >= 5 && data.allocatedMinutes <= 240 &&
+             (!('scheduledTime' in data) || (data.scheduledTime is string && data.scheduledTime.size() <= 30)) &&
+             data.completedMinutes is int && data.completedMinutes >= 0 && data.completedMinutes <= 600 &&
+             data.status in ['PENDING', 'IN_PROGRESS', 'COMPLETED', 'MISSED'] &&
+             data.restBlock is bool;
+    }
+
+    function isValidBookDocument(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+             data.subjectName is string && data.subjectName.size() >= 1 && data.subjectName.size() <= 80 &&
+             data.studentClass is int && data.studentClass >= 6 && data.studentClass <= 10 &&
+             (!('pdfUriString' in data) || (data.pdfUriString is string && data.pdfUriString.size() <= 500)) &&
+             data.totalPages is int && data.totalPages >= 0 && data.totalPages <= 2000 &&
+             (!('lastStudiedChapter' in data) || (data.lastStudiedChapter is string && data.lastStudiedChapter.size() <= 120)) &&
+             data.lastStudiedPage is int && data.lastStudiedPage >= 0 && data.lastStudiedPage <= 2000;
+    }
+
+    function isValidExamResult(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.subjectName is string && data.subjectName.size() >= 1 && data.subjectName.size() <= 80 &&
+             data.chapterTitle is string && data.chapterTitle.size() >= 1 && data.chapterTitle.size() <= 120 &&
+             data.examFrequency in ['DAILY', 'WEEKLY', 'MONTHLY', 'REVISION'] &&
+             data.questionType in ['MCQ', 'CQ', 'SHORT', 'MIXED'] &&
+             data.obtainedMarks is number && data.obtainedMarks >= 0.0 && data.obtainedMarks <= 200.0 &&
+             data.totalMarks is number && data.totalMarks >= 1.0 && data.totalMarks <= 200.0 &&
+             data.obtainedMarks <= data.totalMarks &&
+             data.teacherFeedback is string && data.teacherFeedback.size() <= 2000 &&
+             data.parentReportSent is bool;
+    }
+
+    // --- Collection Rules ---
+
+    match /users/{userId} {
+      allow get, list: if isOwner(userId);
+
+      allow create: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'studentName', 'studentClass', 'studyGroup',
+                         'targetGoal', 'dailyTargetHours', 'sscYear', 'sscExamCount',
+                         'voiceEnabled', 'strictMode', 'streakDays', 'totalStudyMinutes',
+                         'missedSessions', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'studentName', 'studentClass', 'studyGroup',
+                         'targetGoal', 'dailyTargetHours', 'freeTimeSlot', 'parentEmail',
+                         'sscYear', 'sscExamCount', 'voiceEnabled', 'strictMode',
+                         'streakDays', 'totalStudyMinutes', 'missedSessions',
+                         'lifetimeMemory', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidTimestamp(incoming().createdAt) &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       isValidStudentProfile(incoming());
+
+      allow update: if isOwner(userId) &&
+                       isValidId(userId) &&
+                       isValidStudentProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       isValidTimestamp(incoming().updatedAt) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'studentName', 'studentClass', 'studyGroup', 'targetGoal',
+                         'dailyTargetHours', 'freeTimeSlot', 'parentEmail',
+                         'sscYear', 'sscExamCount', 'voiceEnabled', 'strictMode',
+                         'streakDays', 'totalStudyMinutes', 'missedSessions',
+                         'lifetimeMemory', 'updatedAt'
+                       ]);
+
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /studyTasks/{taskId} {
+        allow get: if isOwner(userId) && isValidId(taskId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(taskId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'subjectName', 'chapterTitle', 'allocatedMinutes',
+                           'completedMinutes', 'status', 'restBlock', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'subjectName', 'chapterTitle', 'pageRange',
+                           'allocatedMinutes', 'scheduledTime', 'completedMinutes',
+                           'status', 'restBlock', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidStudyTask(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(taskId) &&
+                         isValidStudyTask(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'subjectName', 'chapterTitle', 'pageRange', 'allocatedMinutes',
+                           'scheduledTime', 'completedMinutes', 'status', 'restBlock', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(taskId);
+      }
+
+      match /books/{bookId} {
+        allow get: if isOwner(userId) && isValidId(bookId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(bookId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'title', 'subjectName', 'studentClass',
+                           'totalPages', 'lastStudiedPage', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'title', 'subjectName', 'studentClass',
+                           'pdfUriString', 'totalPages', 'lastStudiedChapter',
+                           'lastStudiedPage', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidBookDocument(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(bookId) &&
+                         isValidBookDocument(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'title', 'subjectName', 'studentClass', 'pdfUriString',
+                           'totalPages', 'lastStudiedChapter', 'lastStudiedPage', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(bookId);
+      }
+
+      match /examResults/{examId} {
+        allow get: if isOwner(userId) && isValidId(examId);
+        allow list: if isOwner(userId);
+
+        allow create: if isOwner(userId) &&
+                         isValidId(examId) &&
+                         incoming().userId == request.auth.uid &&
+                         incoming().keys().hasAll([
+                           'userId', 'subjectName', 'chapterTitle', 'examFrequency',
+                           'questionType', 'obtainedMarks', 'totalMarks',
+                           'teacherFeedback', 'parentReportSent', 'createdAt', 'updatedAt'
+                         ]) &&
+                         incoming().keys().hasOnly([
+                           'userId', 'subjectName', 'chapterTitle', 'examFrequency',
+                           'questionType', 'obtainedMarks', 'totalMarks',
+                           'teacherFeedback', 'parentReportSent', 'createdAt', 'updatedAt'
+                         ]) &&
+                         isValidTimestamp(incoming().createdAt) &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         isValidExamResult(incoming());
+
+        allow update: if isOwner(userId) &&
+                         isValidId(examId) &&
+                         isValidExamResult(incoming()) &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         isValidTimestamp(incoming().updatedAt) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly([
+                           'parentReportSent', 'teacherFeedback', 'obtainedMarks', 'updatedAt'
+                         ]);
+
+        allow delete: if isOwner(userId) && isValidId(examId);
+      }
+    }
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "name": "Shiksha Guru",
+  "description": "Bengali AI study tutor for Class 6-10 and SSC 2027 with smart daily timetables, textbook PDF study, MCQ/CQ exams, voice coaching, and parent Gmail reports.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

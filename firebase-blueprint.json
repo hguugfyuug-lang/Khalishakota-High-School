@@ -1,0 +1,218 @@
+{
+  "entities": {
+    "StudentProfile": {
+      "title": "StudentProfile",
+      "description": "Student profile, academic target, SSC 2027 plan, parent Gmail contact, and study discipline settings.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Authenticated Firebase UID owning this profile."
+        },
+        "studentName": {
+          "type": "string",
+          "description": "Display name of the student."
+        },
+        "studentClass": {
+          "type": "integer",
+          "description": "Class level between 6 and 10."
+        },
+        "studyGroup": {
+          "type": "string",
+          "enum": ["HUMANITIES", "SCIENCE", "BUSINESS", "GENERAL"],
+          "description": "Academic group (Humanities, Science, Business, or General for Class 6-8)."
+        },
+        "targetGoal": {
+          "type": "string",
+          "enum": ["A_PLUS", "GOOD_GRADE", "PASS"],
+          "description": "Student academic target goal."
+        },
+        "dailyTargetHours": {
+          "type": "number",
+          "description": "Daily target study hours."
+        },
+        "freeTimeSlot": {
+          "type": "string",
+          "description": "Preferred daily free time windows for study."
+        },
+        "parentEmail": {
+          "type": "string",
+          "description": "Parent Gmail address for progress and exam reports."
+        },
+        "sscYear": {
+          "type": "integer",
+          "description": "Target SSC exam year (default 2027)."
+        },
+        "sscExamCount": {
+          "type": "integer",
+          "description": "Total number of SSC board exams (default 12)."
+        },
+        "voiceEnabled": {
+          "type": "boolean",
+          "description": "Whether loud Bengali voice coaching is enabled."
+        },
+        "strictMode": {
+          "type": "boolean",
+          "description": "Whether strict teacher discipline reminders are active."
+        },
+        "streakDays": {
+          "type": "integer",
+          "description": "Consecutive study days."
+        },
+        "totalStudyMinutes": {
+          "type": "integer",
+          "description": "Cumulative completed study minutes."
+        },
+        "missedSessions": {
+          "type": "integer",
+          "description": "Count of missed or incomplete sessions."
+        },
+        "lifetimeMemory": {
+          "type": "string",
+          "description": "Long-term student life notes, goals, and milestones remembered by AI."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when created via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when updated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "studentName",
+        "studentClass",
+        "studyGroup",
+        "targetGoal",
+        "dailyTargetHours",
+        "sscYear",
+        "sscExamCount",
+        "voiceEnabled",
+        "strictMode",
+        "streakDays",
+        "totalStudyMinutes",
+        "missedSessions",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StudyTask": {
+      "title": "StudyTask",
+      "description": "Daily subject or rest block in the student's study schedule.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "subjectName": { "type": "string" },
+        "chapterTitle": { "type": "string" },
+        "pageRange": { "type": "string" },
+        "allocatedMinutes": { "type": "integer" },
+        "scheduledTime": { "type": "string" },
+        "completedMinutes": { "type": "integer" },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "IN_PROGRESS", "COMPLETED", "MISSED"]
+        },
+        "restBlock": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "subjectName",
+        "chapterTitle",
+        "allocatedMinutes",
+        "completedMinutes",
+        "status",
+        "restBlock",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BookDocument": {
+      "title": "BookDocument",
+      "description": "NCTB Class 6-10 textbook or user-uploaded PDF metadata and progress.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "subjectName": { "type": "string" },
+        "studentClass": { "type": "integer" },
+        "pdfUriString": { "type": "string" },
+        "totalPages": { "type": "integer" },
+        "lastStudiedChapter": { "type": "string" },
+        "lastStudiedPage": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "title",
+        "subjectName",
+        "studentClass",
+        "totalPages",
+        "lastStudiedPage",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ExamResult": {
+      "title": "ExamResult",
+      "description": "Daily, weekly, monthly, or revision exam score and AI teacher grading feedback.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "subjectName": { "type": "string" },
+        "chapterTitle": { "type": "string" },
+        "examFrequency": {
+          "type": "string",
+          "enum": ["DAILY", "WEEKLY", "MONTHLY", "REVISION"]
+        },
+        "questionType": {
+          "type": "string",
+          "enum": ["MCQ", "CQ", "SHORT", "MIXED"]
+        },
+        "obtainedMarks": { "type": "number" },
+        "totalMarks": { "type": "number" },
+        "teacherFeedback": { "type": "string" },
+        "parentReportSent": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "subjectName",
+        "chapterTitle",
+        "examFrequency",
+        "questionType",
+        "obtainedMarks",
+        "totalMarks",
+        "teacherFeedback",
+        "parentReportSent",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/StudentProfile" },
+      "description": "Authenticated student profile and SSC 2027 goals."
+    },
+    "/users/{userId}/studyTasks/{taskId}": {
+      "schema": { "$ref": "#/entities/StudyTask" },
+      "description": "Student's daily study routine blocks and timer progress."
+    },
+    "/users/{userId}/books/{bookId}": {
+      "schema": { "$ref": "#/entities/BookDocument" },
+      "description": "Class 6-10 textbook references and imported PDF study books."
+    },
+    "/users/{userId}/examResults/{examId}": {
+      "schema": { "$ref": "#/entities/ExamResult" },
+      "description": "Graded MCQ/CQ/Short exam scores and teacher feedback for parent reports."
+    }
+  }
+}
