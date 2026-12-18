@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Calculate
@@ -28,11 +30,11 @@ import androidx.compose.material.icons.filled.Hotel
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Quiz
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -73,7 +75,6 @@ import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material.icons.filled.Alarm
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Style
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Switch
@@ -125,6 +126,7 @@ fun HomeDashboardScreen(
     onOpenChapterPriority: () -> Unit,
     onOpenFlashcards: () -> Unit,
     onOpenGrammarLab: () -> Unit,
+    onOpenStudyTalk: () -> Unit = {},
     onScheduleAlarm: (Int, Int) -> Unit,
     onCancelAlarm: () -> Unit,
 ) {
@@ -227,7 +229,10 @@ fun HomeDashboardScreen(
                                     Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(16.dp))
                                 },
                                 label = {
-                                    Text(if (apiConfig.isCustomConfigured) apiConfig.effectiveProvider.labelBn.take(10) else "API বসান")
+                                    Text(
+                                        if (apiConfig.isCustomConfigured) apiConfig.modelName.take(14)
+                                        else "API বসান"
+                                    )
                                 },
                                 modifier = Modifier.testTag("home_api_setup_chip"),
                             )
@@ -306,8 +311,17 @@ fun HomeDashboardScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 FilledTonalButton(
+                    onClick = onOpenStudyTalk,
+                    modifier = Modifier.weight(1.1f).testTag("home_quick_study_talk"),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                ) {
+                    Icon(Icons.Default.RecordVoiceOver, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("পড়াশোনা আলাপ", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                }
+                FilledTonalButton(
                     onClick = onOpenFlashcards,
-                    modifier = Modifier.weight(1f).testTag("home_quick_flashcards"),
+                    modifier = Modifier.weight(0.95f).testTag("home_quick_flashcards"),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                 ) {
                     Icon(Icons.Default.Style, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -316,10 +330,10 @@ fun HomeDashboardScreen(
                 }
                 FilledTonalButton(
                     onClick = onOpenGrammarLab,
-                    modifier = Modifier.weight(1f).testTag("home_quick_grammar"),
+                    modifier = Modifier.weight(0.95f).testTag("home_quick_grammar"),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                 ) {
-                    Icon(Icons.Default.MenuBook, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
                     Text("গ্রামার ল্যাব", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                 }
@@ -447,7 +461,7 @@ fun HomeDashboardScreen(
                         modifier = Modifier.testTag("teacher_voice_button"),
                     ) {
                         Icon(
-                            imageVector = if (isSpeaking) Icons.Default.Stop else Icons.Default.VolumeUp,
+                            imageVector = if (isSpeaking) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
                             contentDescription = "ভয়েস চালান বা থামান",
                         )
                     }

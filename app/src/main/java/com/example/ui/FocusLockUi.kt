@@ -121,7 +121,7 @@ fun UniversalApiSetupDialog(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
-                        text = "শনাক্তকৃত প্রোভাইডার: ${effective.labelBn}",
+                        text = "প্রোভাইডার: ${effective.labelBn} • পুরো অ্যাপের মডেল: ${modelInput.ifBlank { effective.defaultModel }}",
                         style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.padding(10.dp),
                     )

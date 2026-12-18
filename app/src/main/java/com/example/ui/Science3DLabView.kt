@@ -1,8 +1,13 @@
 package com.example.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,10 +16,13 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -23,7 +31,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.OpenWith
 import androidx.compose.material.icons.filled.Pause
@@ -33,7 +44,6 @@ import androidx.compose.material.icons.filled.Science
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material.icons.filled.ZoomOut
 import androidx.compose.material3.AssistChip
@@ -72,6 +82,207 @@ import com.example.data.model.Science3DScene
 import com.example.data.model.StudentProfile
 import kotlinx.coroutines.delay
 
+@Composable
+fun ImmersiveFullscreen3DView(
+    scene: Science3DScene,
+    selectedPartId: String?,
+    isSpeaking: Boolean,
+    onSelectPart: (Science3DPart, Boolean) -> Unit,
+    onSpeakText: (String) -> Unit,
+    onStopSpeaking: () -> Unit,
+    onExitFullscreen: () -> Unit,
+) {
+    BackHandler(onBack = onExitFullscreen)
+
+    var yaw by remember(scene.id) { mutableFloatStateOf(0.45f) }
+    var pitch by remember(scene.id) { mutableFloatStateOf(0.22f) }
+    var zoom by remember(scene.id) { mutableFloatStateOf(1.12f) }
+    var autoRotate by remember(scene.id) { mutableStateOf(true) }
+    var animTime by remember(scene.id) { mutableFloatStateOf(0f) }
+    var showPartOverlay by remember(scene.id) { mutableStateOf(false) }
+
+    LaunchedEffect(scene.id) {
+        while (true) {
+            delay(32L)
+            animTime += 0.032f
+            if (autoRotate) {
+                yaw += 0.0075f
+            }
+        }
+    }
+
+    val selectedPart = scene.parts.firstOrNull { it.id == selectedPartId } ?: scene.parts.firstOrNull()
+    val selectedIdx = scene.parts.indexOfFirst { it.id == selectedPart?.id }.coerceAtLeast(0)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF02040A)),
+    ) {
+        // Pure unobstructed 100% fullscreen 3D model
+        RealisticScience3DViewport(
+            scene = scene,
+            selectedPartId = if (showPartOverlay) selectedPart?.id else null,
+            yaw = yaw,
+            pitch = pitch,
+            zoom = zoom,
+            animTime = animTime,
+            explodeFactor = 0f,
+            xRayMode = false,
+            showLabels = true,
+            onRotateAndZoom = { dYaw, dPitch, gZoom ->
+                if (kotlin.math.abs(dYaw) > 0.002f || kotlin.math.abs(dPitch) > 0.002f) {
+                    autoRotate = false
+                }
+                yaw += dYaw
+                pitch = (pitch + dPitch).coerceIn(-1.35f, 1.35f)
+                if (gZoom != 1f) {
+                    zoom = (zoom * gZoom).coerceIn(0.65f, 2.5f)
+                }
+            },
+            onTapPart = { part ->
+                autoRotate = false
+                showPartOverlay = true
+                onSelectPart(part, true)
+            },
+            onTapEmptyCanvas = {
+                showPartOverlay = false
+            },
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        // Single discrete corner Back arrow (no top bar, no tabs, no other controls)
+        Surface(
+            color = Color(0x66060F1E),
+            shape = CircleShape,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .statusBarsPadding()
+                .padding(14.dp),
+        ) {
+            IconButton(
+                onClick = onExitFullscreen,
+                modifier = Modifier.testTag("exit_fullscreen_3d_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "ফিরে যান",
+                    tint = Color.White,
+                )
+            }
+        }
+
+        // Compact translucent part card only when user taps a 3D part; tapping empty space hides it
+        AnimatedVisibility(
+            visible = showPartOverlay && selectedPart != null,
+            enter = fadeIn() + slideInVertically { it / 2 },
+            exit = fadeOut() + slideOutVertically { it / 2 },
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(14.dp),
+        ) {
+            selectedPart?.let { part ->
+                Surface(
+                    color = Color(0xD8081426),
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = part.nameBn,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = Color(0xFFFFD54F),
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = part.roleBn,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color(0xFF80DEEA),
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = {
+                                        val speech = "${part.nameBn}। ${part.roleBn}। ${part.explanationBn}"
+                                        if (isSpeaking) onStopSpeaking() else onSpeakText(speech)
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = if (isSpeaking) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
+                                        contentDescription = "অংশের ব্যাখ্যা শুনুন",
+                                        tint = Color.White,
+                                    )
+                                }
+                                IconButton(onClick = { showPartOverlay = false }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "বন্ধ করুন",
+                                        tint = Color(0xFFB0BEC5),
+                                    )
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = part.explanationBn,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color(0xFFECEFF1),
+                        )
+
+                        if (scene.parts.size > 1) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                IconButton(
+                                    onClick = {
+                                        val prevIdx = if (selectedIdx <= 0) scene.parts.lastIndex else selectedIdx - 1
+                                        onSelectPart(scene.parts[prevIdx], true)
+                                    }
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = "আগের অংশ",
+                                        tint = Color.White,
+                                    )
+                                }
+                                Text(
+                                    text = "${selectedIdx + 1} / ${scene.parts.size}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color(0xFF80DEEA),
+                                )
+                                IconButton(
+                                    onClick = {
+                                        val nextIdx = (selectedIdx + 1) % scene.parts.size
+                                        onSelectPart(scene.parts[nextIdx], true)
+                                    }
+                                ) {
+                                    Icon(
+                                        Icons.AutoMirrored.Filled.ArrowForward,
+                                        contentDescription = "পরের অংশ",
+                                        tint = Color.White,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun Science3DLabSection(
@@ -82,6 +293,7 @@ fun Science3DLabSection(
     onSelectBuiltinScene: (Science3DScene) -> Unit,
     onSelectPart: (Science3DPart, Boolean) -> Unit,
     onGenerateCustom3D: (String) -> Unit,
+    onEnterFullscreen3D: () -> Unit,
     onSpeakText: (String) -> Unit,
     onStopSpeaking: () -> Unit,
 ) {
@@ -230,6 +442,12 @@ fun Science3DLabSection(
                         )
                     }
                     Row {
+                        IconButton(
+                            onClick = onEnterFullscreen3D,
+                            modifier = Modifier.testTag("enter_fullscreen_3d_button"),
+                        ) {
+                            Icon(Icons.Default.Fullscreen, contentDescription = "পূর্ণ স্ক্রিন 3D", tint = Color(0xFFFFD54F))
+                        }
                         IconButton(onClick = { autoRotate = !autoRotate }) {
                             Icon(
                                 imageVector = if (autoRotate) Icons.Default.Pause else Icons.Default.PlayArrow,
@@ -448,7 +666,7 @@ fun Science3DLabSection(
                                 }
                             ) {
                                 Icon(
-                                    imageVector = if (isSpeaking) Icons.Default.Stop else Icons.Default.VolumeUp,
+                                    imageVector = if (isSpeaking) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
                                     contentDescription = "অংশের ব্যাখ্যা শুনুন",
                                 )
                             }
@@ -637,7 +855,7 @@ fun BoardChapterPrioritySection(
                         ) {
                             Text("বোর্ড কমন ও CQ/MCQ কৌশল", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                             IconButton(onClick = { if (isSpeaking) onStopSpeaking() else onSpeakText(txt) }) {
-                                Icon(if (isSpeaking) Icons.Default.Stop else Icons.Default.VolumeUp, contentDescription = "সাজেশন শুনুন")
+                                Icon(if (isSpeaking) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "সাজেশন শুনুন")
                             }
                         }
                         Text(txt, style = MaterialTheme.typography.bodyLarge)

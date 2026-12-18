@@ -29,17 +29,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Quiz
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.UploadFile
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -75,10 +75,12 @@ import com.example.data.model.NctbCurriculumCatalog
 import com.example.data.model.Science3DPart
 import com.example.data.model.Science3DScene
 import com.example.data.model.StudentProfile
+import com.example.data.repository.StudyChatTurn
 import kotlinx.coroutines.launch
 
 enum class BooksSubMode(val labelBn: String) {
     TEXTBOOK("পাঠ্যবই ও স্ক্যান"),
+    STUDY_TALK("পড়াশোনা আলাপ"),
     SCIENCE_3D("3D বিজ্ঞান"),
     BOARD_PRIORITY("অধ্যায় গুরুত্ব"),
     FLASHCARDS("ফ্ল্যাশকার্ড"),
@@ -101,6 +103,10 @@ fun BooksTutorScreen(
     priorityStrategyState: AiTextUiState,
     mathProgress: Math300Progress,
     grammarCoachState: AiTextUiState,
+    studyTalkMessages: List<StudyChatTurn> = emptyList(),
+    studyTalkStreamState: AiTextUiState = AiTextUiState.Idle,
+    studyTalkSubject: String = "সব বিষয়",
+    studyTalkAutoVoice: Boolean = true,
     isSpeaking: Boolean,
     onChangeSubMode: (BooksSubMode) -> Unit,
     onSelectBook: (BookDocument) -> Unit,
@@ -111,9 +117,15 @@ fun BooksTutorScreen(
     onSelectBuiltinScene: (Science3DScene) -> Unit,
     onSelect3DPart: (Science3DPart, Boolean) -> Unit,
     onGenerateCustom3D: (String) -> Unit,
+    onEnterFullscreen3D: () -> Unit,
     onAskPriorityStrategy: (String, String) -> Unit,
     onMarkWeakMathSolved: (Int) -> Unit,
     onAskGrammarCoach: (String, String, String) -> Unit,
+    onSelectStudyTalkSubject: (String) -> Unit = {},
+    onToggleStudyTalkAutoVoice: (Boolean) -> Unit = {},
+    onClearStudyTalk: () -> Unit = {},
+    onSendStudyTalkMessage: (String) -> Unit = {},
+    onOpenApiSetup: () -> Unit = {},
     onSpeakText: (String) -> Unit,
     onStopSpeaking: () -> Unit,
     onStartExamFromChapter: (String, String, String) -> Unit,
@@ -222,6 +234,40 @@ fun BooksTutorScreen(
         }
     }
 
+    if (activeSubMode == BooksSubMode.STUDY_TALK) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Column(
+                modifier = Modifier.padding(start = 16.dp, top = 12.dp, end = 16.dp, bottom = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                BooksHeaderAndSubModes(
+                    activeSubMode = activeSubMode,
+                    onChangeSubMode = onChangeSubMode,
+                    onPickPdf = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
+                )
+            }
+            StudyTalkSection(
+                profile = profile,
+                messages = studyTalkMessages,
+                streamState = studyTalkStreamState,
+                selectedSubject = studyTalkSubject,
+                autoVoiceEnabled = studyTalkAutoVoice,
+                isSpeaking = isSpeaking,
+                onSelectSubject = onSelectStudyTalkSubject,
+                onToggleAutoVoice = onToggleStudyTalkAutoVoice,
+                onClearChat = onClearStudyTalk,
+                onSendMessage = onSendStudyTalkMessage,
+                onSpeakText = onSpeakText,
+                onStopSpeaking = onStopSpeaking,
+                onOpenApiSetup = onOpenApiSetup,
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+            )
+        }
+        return
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(16.dp),
@@ -229,48 +275,11 @@ fun BooksTutorScreen(
     ) {
         // 1. Header & Mode Switcher
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "পাঠ্যবই, 3D বিজ্ঞান ও বোর্ড গাইড",
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Text(
-                            text = "বইয়ের PDF, 3D বিজ্ঞান ল্যাব এবং কোন অধ্যায় থেকে বেশি CQ/MCQ আসে তা দেখুন",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    if (activeSubMode == BooksSubMode.TEXTBOOK) {
-                        Spacer(Modifier.width(8.dp))
-                        OutlinedButton(
-                            onClick = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
-                            modifier = Modifier.testTag("upload_pdf_button"),
-                        ) {
-                            Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("PDF")
-                        }
-                    }
-                }
-
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(BooksSubMode.entries) { mode ->
-                        FilterChip(
-                            selected = activeSubMode == mode,
-                            onClick = { onChangeSubMode(mode) },
-                            label = { Text(mode.labelBn) },
-                            modifier = Modifier.testTag("books_submode_${mode.name}"),
-                        )
-                    }
-                }
-            }
+            BooksHeaderAndSubModes(
+                activeSubMode = activeSubMode,
+                onChangeSubMode = onChangeSubMode,
+                onPickPdf = { pdfPickerLauncher.launch(arrayOf("application/pdf")) },
+            )
         }
 
         if (activeSubMode == BooksSubMode.SCIENCE_3D) {
@@ -283,6 +292,7 @@ fun BooksTutorScreen(
                     onSelectBuiltinScene = onSelectBuiltinScene,
                     onSelectPart = onSelect3DPart,
                     onGenerateCustom3D = onGenerateCustom3D,
+                    onEnterFullscreen3D = onEnterFullscreen3D,
                     onSpeakText = onSpeakText,
                     onStopSpeaking = onStopSpeaking,
                 )
@@ -353,7 +363,7 @@ fun BooksTutorScreen(
                                 )
                             },
                             label = { Text(subj.nameBn) },
-                            leadingIcon = { Icon(Icons.Default.MenuBook, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                            leadingIcon = { Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null, modifier = Modifier.size(16.dp)) },
                         )
                     }
                 }
@@ -366,7 +376,7 @@ fun BooksTutorScreen(
                             label = { Text(book.title) },
                             leadingIcon = {
                                 Icon(
-                                    imageVector = if (book.pdfUriString.isNotBlank()) Icons.Default.PictureAsPdf else Icons.Default.MenuBook,
+                                    imageVector = if (book.pdfUriString.isNotBlank()) Icons.Default.PictureAsPdf else Icons.AutoMirrored.Filled.MenuBook,
                                     contentDescription = null,
                                     modifier = Modifier.size(16.dp),
                                 )
@@ -627,7 +637,7 @@ fun BooksTutorScreen(
                                     onClick = { if (isSpeaking) onStopSpeaking() else onSpeakText(answer) }
                                 ) {
                                     Icon(
-                                        imageVector = if (isSpeaking) Icons.Default.Stop else Icons.Default.VolumeUp,
+                                        imageVector = if (isSpeaking) Icons.Default.Stop else Icons.AutoMirrored.Filled.VolumeUp,
                                         contentDescription = "ব্যাখ্যা শুনুন",
                                     )
                                 }
@@ -654,6 +664,56 @@ fun BooksTutorScreen(
                         )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BooksHeaderAndSubModes(
+    activeSubMode: BooksSubMode,
+    onChangeSubMode: (BooksSubMode) -> Unit,
+    onPickPdf: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "পাঠ্যবই, আলাপ ও 3D বিজ্ঞান",
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = "শুধু পড়াশোনার আলাপ, বইয়ের PDF, 3D বিজ্ঞান ও বোর্ড সাজেশন",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (activeSubMode == BooksSubMode.TEXTBOOK) {
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton(
+                    onClick = onPickPdf,
+                    modifier = Modifier.testTag("upload_pdf_button"),
+                ) {
+                    Icon(Icons.Default.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("PDF")
+                }
+            }
+        }
+
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(BooksSubMode.entries) { mode ->
+                FilterChip(
+                    selected = activeSubMode == mode,
+                    onClick = { onChangeSubMode(mode) },
+                    label = { Text(mode.labelBn) },
+                    modifier = Modifier.testTag("books_submode_${mode.name}"),
+                )
             }
         }
     }

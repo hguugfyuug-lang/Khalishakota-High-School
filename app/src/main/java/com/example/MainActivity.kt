@@ -10,9 +10,13 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
@@ -80,6 +84,7 @@ import com.example.ui.DataUiState
 import com.example.ui.ExamCenterScreen
 import com.example.ui.GuardianPermissionForLockDialog
 import com.example.ui.HomeDashboardScreen
+import com.example.ui.ImmersiveFullscreen3DView
 import com.example.ui.MathHubScreen
 import com.example.ui.ProgressParentScreen
 import com.example.ui.StudentProfileDialog
@@ -283,6 +288,7 @@ fun MainStudyShell(
     val science3DScene by viewModel.science3DScene.collectAsStateWithLifecycle()
     val selected3DPartId by viewModel.selected3DPartId.collectAsStateWithLifecycle()
     val isGenerating3D by viewModel.isGenerating3D.collectAsStateWithLifecycle()
+    val isFullscreen3DOpen by viewModel.isFullscreen3DOpen.collectAsStateWithLifecycle()
     val priorityStrategyState by viewModel.priorityStrategyState.collectAsStateWithLifecycle()
 
     val math300Progress by viewModel.math300Progress.collectAsStateWithLifecycle()
@@ -307,6 +313,10 @@ fun MainStudyShell(
     val alarmConfig by viewModel.alarmConfig.collectAsStateWithLifecycle()
     val scannedBookBitmap by viewModel.scannedBookBitmap.collectAsStateWithLifecycle()
     val grammarCoachState by viewModel.grammarCoachState.collectAsStateWithLifecycle()
+    val studyTalkMessages by viewModel.studyTalkMessages.collectAsStateWithLifecycle()
+    val studyTalkStreamState by viewModel.studyTalkStreamState.collectAsStateWithLifecycle()
+    val studyTalkSubject by viewModel.studyTalkSubject.collectAsStateWithLifecycle()
+    val studyTalkAutoVoice by viewModel.studyTalkAutoVoice.collectAsStateWithLifecycle()
     val weeklyConfig by viewModel.weeklyReportConfig.collectAsStateWithLifecycle()
     val isWeeklyReportDue by viewModel.isWeeklyReportDue.collectAsStateWithLifecycle()
     val isSendingWeeklyAutoEmail by viewModel.isSendingWeeklyAutoEmail.collectAsStateWithLifecycle()
@@ -449,6 +459,19 @@ fun MainStudyShell(
                 return
             }
 
+            if (isFullscreen3DOpen) {
+                ImmersiveFullscreen3DView(
+                    scene = science3DScene,
+                    selectedPartId = selected3DPartId,
+                    isSpeaking = isSpeaking,
+                    onSelectPart = viewModel::select3DPart,
+                    onSpeakText = viewModel::speakText,
+                    onStopSpeaking = viewModel::stopSpeaking,
+                    onExitFullscreen = viewModel::exitFullscreen3D,
+                )
+                return
+            }
+
             MainAdaptiveScaffold(
                 profile = loadedProfile,
                 currentTab = currentTab,
@@ -520,6 +543,10 @@ fun MainStudyShell(
                                     booksSubMode = BooksSubMode.GRAMMAR_LAB
                                     currentTab = StudyTab.BOOKS
                                 },
+                                onOpenStudyTalk = {
+                                    booksSubMode = BooksSubMode.STUDY_TALK
+                                    currentTab = StudyTab.BOOKS
+                                },
                                 onScheduleAlarm = viewModel::scheduleStudyAlarm,
                                 onCancelAlarm = viewModel::cancelStudyAlarm,
                             )
@@ -539,6 +566,10 @@ fun MainStudyShell(
                                 priorityStrategyState = priorityStrategyState,
                                 mathProgress = math300Progress,
                                 grammarCoachState = grammarCoachState,
+                                studyTalkMessages = studyTalkMessages,
+                                studyTalkStreamState = studyTalkStreamState,
+                                studyTalkSubject = studyTalkSubject,
+                                studyTalkAutoVoice = studyTalkAutoVoice,
                                 isSpeaking = isSpeaking,
                                 onChangeSubMode = { booksSubMode = it },
                                 onSelectBook = viewModel::selectBook,
@@ -549,9 +580,15 @@ fun MainStudyShell(
                                 onSelectBuiltinScene = viewModel::selectBuiltin3DScene,
                                 onSelect3DPart = viewModel::select3DPart,
                                 onGenerateCustom3D = viewModel::generateCustom3DScene,
+                                onEnterFullscreen3D = { viewModel.enterFullscreen3D() },
                                 onAskPriorityStrategy = viewModel::askChapterPriorityStrategy,
                                 onMarkWeakMathSolved = { qId -> viewModel.recordMath300Attempt(qId, true) },
                                 onAskGrammarCoach = viewModel::askGrammarCoach,
+                                onSelectStudyTalkSubject = viewModel::setStudyTalkSubject,
+                                onToggleStudyTalkAutoVoice = viewModel::setStudyTalkAutoVoice,
+                                onClearStudyTalk = viewModel::clearStudyTalk,
+                                onSendStudyTalkMessage = viewModel::sendStudyTalkMessage,
+                                onOpenApiSetup = { showUniversalApiDialog = true },
                                 onSpeakText = viewModel::speakText,
                                 onStopSpeaking = viewModel::stopSpeaking,
                                 onStartExamFromChapter = { subj, chap, pages ->
@@ -714,12 +751,13 @@ private fun MainAdaptiveScaffold(
         if (useNavRail) {
             Scaffold(
                 snackbarHost = { SnackbarHost(snackbarHostState) },
-                contentWindowInsets = WindowInsets.safeDrawing,
+                contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
             ) { innerPadding ->
                 Row(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
+                        .consumeWindowInsets(innerPadding)
                 ) {
                     NavigationRail(
                         header = {
@@ -748,7 +786,7 @@ private fun MainAdaptiveScaffold(
         } else {
             Scaffold(
                 snackbarHost = { SnackbarHost(snackbarHostState) },
-                contentWindowInsets = WindowInsets.safeDrawing,
+                contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
                 bottomBar = {
                     NavigationBar {
                         StudyTab.entries.forEach { tab ->
@@ -764,7 +802,11 @@ private fun MainAdaptiveScaffold(
                     }
                 },
             ) { innerPadding ->
-                content(Modifier.padding(innerPadding))
+                content(
+                    Modifier
+                        .padding(innerPadding)
+                        .consumeWindowInsets(innerPadding)
+                )
             }
         }
     }

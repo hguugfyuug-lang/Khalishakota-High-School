@@ -575,9 +575,9 @@ fun ProgressParentScreen(
                     ) {
                         Text(
                             text = if (isCustomActive) {
-                                "সক্রিয় মোড: ${effective.labelBn} (${modelInput.ifBlank { effective.defaultModel }})"
+                                "সক্রিয় মডেল (পুরো অ্যাপ): ${modelInput.ifBlank { effective.defaultModel }} • ${effective.labelBn}"
                             } else {
-                                "সক্রিয় মোড: বিল্ট-ইন AI • আলাদা APK-তে যেকোনো Key (Gemini / Groq / OpenAI / OpenRouter / Custom URL) বসান"
+                                "সক্রিয় মোড: বিল্ট-ইন AI • যেকোনো Key ও মডেল বসিয়ে সংরক্ষণ করলে পুরো অ্যাপ সেই মডেলেই চলবে"
                             },
                             style = MaterialTheme.typography.labelMedium,
                             modifier = Modifier.padding(10.dp),

@@ -41,6 +41,7 @@ import com.example.data.model.TaskStatus
 import com.example.data.repository.GeneratedExamPaper
 import com.example.data.repository.GradedExamOutput
 import com.example.data.repository.StudyAiRepository
+import com.example.data.repository.StudyChatTurn
 import com.example.data.repository.StudyDataRepository
 import com.google.firebase.firestore.FirebaseFirestoreException
 import java.text.SimpleDateFormat
@@ -241,6 +242,9 @@ class StudyViewModel(
     private val _isGenerating3D = MutableStateFlow(false)
     val isGenerating3D: StateFlow<Boolean> = _isGenerating3D.asStateFlow()
 
+    private val _isFullscreen3DOpen = MutableStateFlow(false)
+    val isFullscreen3DOpen: StateFlow<Boolean> = _isFullscreen3DOpen.asStateFlow()
+
     // --- Board Chapter Priority & Math Tricks + 300 MCQ State ---
     private val _priorityStrategyState = MutableStateFlow<AiTextUiState>(AiTextUiState.Idle)
     val priorityStrategyState: StateFlow<AiTextUiState> = _priorityStrategyState.asStateFlow()
@@ -257,6 +261,19 @@ class StudyViewModel(
 
     private val _grammarCoachState = MutableStateFlow<AiTextUiState>(AiTextUiState.Idle)
     val grammarCoachState: StateFlow<AiTextUiState> = _grammarCoachState.asStateFlow()
+
+    // --- Study-Only AI Talk Mode State ---
+    private val _studyTalkMessages = MutableStateFlow<List<StudyChatTurn>>(emptyList())
+    val studyTalkMessages: StateFlow<List<StudyChatTurn>> = _studyTalkMessages.asStateFlow()
+
+    private val _studyTalkStreamState = MutableStateFlow<AiTextUiState>(AiTextUiState.Idle)
+    val studyTalkStreamState: StateFlow<AiTextUiState> = _studyTalkStreamState.asStateFlow()
+
+    private val _studyTalkSubject = MutableStateFlow("সব বিষয়")
+    val studyTalkSubject: StateFlow<String> = _studyTalkSubject.asStateFlow()
+
+    private val _studyTalkAutoVoice = MutableStateFlow(true)
+    val studyTalkAutoVoice: StateFlow<Boolean> = _studyTalkAutoVoice.asStateFlow()
 
     private val _scannedBookBitmap = MutableStateFlow<Bitmap?>(null)
     val scannedBookBitmap: StateFlow<Bitmap?> = _scannedBookBitmap.asStateFlow()
@@ -1427,6 +1444,72 @@ class StudyViewModel(
         }
     }
 
+    fun setStudyTalkSubject(subject: String) {
+        _studyTalkSubject.value = subject
+    }
+
+    fun setStudyTalkAutoVoice(enabled: Boolean) {
+        _studyTalkAutoVoice.value = enabled
+        if (!enabled) voiceCoach.stop()
+    }
+
+    fun clearStudyTalk() {
+        voiceCoach.stop()
+        _studyTalkMessages.value = emptyList()
+        _studyTalkStreamState.value = AiTextUiState.Idle
+    }
+
+    fun sendStudyTalkMessage(rawInput: String) {
+        val clean = rawInput.trim()
+        if (clean.isBlank()) return
+        val profile = currentProfileOrDefault()
+        val subject = _studyTalkSubject.value
+        val priorHistory = _studyTalkMessages.value
+        val userTurn = StudyChatTurn(isUser = true, text = clean, subjectTag = subject)
+        _studyTalkMessages.value = priorHistory + userTurn
+        _studyTalkStreamState.value = AiTextUiState.Loading
+        voiceCoach.stop()
+
+        viewModelScope.launch {
+            try {
+                var finalReply = ""
+                aiRepo.talkAboutStudyOnlyStream(
+                    profile = profile,
+                    subjectFocus = subject,
+                    history = priorHistory,
+                    userMessage = clean,
+                ).collect { streamed ->
+                    finalReply = streamed
+                    _studyTalkStreamState.value = AiTextUiState.Streaming(streamed)
+                }
+                if (finalReply.isNotBlank()) {
+                    _studyTalkMessages.value = _studyTalkMessages.value + StudyChatTurn(
+                        isUser = false,
+                        text = finalReply,
+                        subjectTag = subject,
+                    )
+                    _studyTalkStreamState.value = AiTextUiState.Idle
+                    if (_studyTalkAutoVoice.value && profile.voiceEnabled) {
+                        voiceCoach.speak(finalReply.take(550))
+                    }
+                } else {
+                    _studyTalkStreamState.value = AiTextUiState.Error("শিক্ষক কোনো উত্তর দিতে পারেননি। আবার চেষ্টা করো।")
+                }
+            } catch (e: TimeoutCancellationException) {
+                _studyTalkStreamState.value = AiTextUiState.Error("উত্তর আসতে সময় বেশি লেগেছে। আবার বলো বা লেখো।")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Study talk failed [${StudyAiRepository.causeChainSummary(e)}]", e)
+                val msg = StudyAiRepository.describeAiErrorBn(e, "কথা বলা যায়নি। আবার চেষ্টা করো।")
+                _studyTalkStreamState.value = AiTextUiState.Error(msg)
+                if (StudyAiRepository.isApiSetupRequiredError(e)) {
+                    _snackbarMessage.value = msg
+                }
+            }
+        }
+    }
+
     fun saveCustomApiSettings(apiKey: String, modelName: String) {
         saveUniversalApiSettings(
             provider = apiConfig.value.provider,
@@ -1445,11 +1528,12 @@ class StudyViewModel(
         viewModelScope.launch {
             apiKeyPrefs.saveUniversalApiSettings(provider, apiKey, baseUrl, modelName)
             _apiTestStatus.value = null
+            val eff = AiApiProvider.resolveEffectiveProvider(provider, apiKey, baseUrl)
+            val savedModel = StudyAiRepository.normalizeModelForProvider(eff, modelName)
             _snackbarMessage.value = if (apiKey.isBlank() && baseUrl.isBlank()) {
-                "বিল্ট-ইন Firebase AI মোড সক্রিয় হয়েছে।"
+                "বিল্ট-ইন Firebase AI মোড ('$savedModel') পুরো অ্যাপের জন্য সক্রিয় হয়েছে।"
             } else {
-                val eff = AiApiProvider.resolveEffectiveProvider(provider, apiKey, baseUrl)
-                "${eff.labelBn} API সেটিংস সংরক্ষণ হয়েছে!"
+                "${eff.labelBn} সংরক্ষণ হয়েছে! পুরো অ্যাপ এখন '$savedModel' মডেলে চলবে।"
             }
         }
     }
@@ -1496,10 +1580,23 @@ class StudyViewModel(
 
     // --- 3D Science Lab Actions ---
 
+    fun enterFullscreen3D(scene: Science3DScene? = null) {
+        if (scene != null) {
+            _science3DScene.value = scene
+            _selected3DPartId.value = scene.parts.firstOrNull()?.id
+        }
+        _isFullscreen3DOpen.value = true
+    }
+
+    fun exitFullscreen3D() {
+        _isFullscreen3DOpen.value = false
+    }
+
     fun selectBuiltin3DScene(scene: Science3DScene) {
         _science3DScene.value = scene
         val firstPart = scene.parts.firstOrNull()
         _selected3DPartId.value = firstPart?.id
+        _isFullscreen3DOpen.value = true
         val profile = currentProfileOrDefault()
         if (profile.voiceEnabled && firstPart != null) {
             voiceCoach.speak("${scene.titleBn}। ${scene.summaryBn}")
@@ -1517,7 +1614,12 @@ class StudyViewModel(
     private fun findMatchingBuiltin3DScene(query: String): Science3DScene? {
         val q = query.lowercase()
         val id = when {
-            "heart" in q || "হৃৎ" in q || "হৃদ" in q || "রক্ত" in q -> "human_heart"
+            "heart" in q || "cardiac" in q || "হৃৎ" in q || "হৃদ" in q || "রক্ত" in q -> "human_heart"
+            "dna" in q || "helix" in q || "ডিএনএ" in q || "জিন" in q || "ক্রোমোজোম" in q -> "dna_helix"
+            "brain" in q || "মস্তিষ্ক" in q || "ব্রেন" in q || "সেরিব্রাম" in q || "স্নায়ু" in q -> "human_brain"
+            "eye" in q || "vision" in q || "lens" in q || "চোখ" in q || "রেটিনা" in q || "কর্নিয়া" in q -> "human_eye"
+            "kidney" in q || "nephron" in q || "কিডনি" in q || "বৃক্ক" in q || "নেফ্রন" in q || "রেচন" in q -> "human_kidney"
+            "volcano" in q || "magma" in q || "lava" in q || "আগ্নেয়" in q || "লাভা" in q || "ম্যাগমা" in q -> "volcano_earth"
             "atom" in q || "carbon" in q || "পরমাণু" in q || "কার্বন" in q -> "atom_bohr"
             "solar" in q || "earth" in q || "sun" in q || "planet" in q || "সৌর" in q || "পৃথিবী" in q -> "solar_system"
             "cell" in q || "plant" in q || "কোষ" in q || "উদ্ভিদ" in q -> "plant_cell"
@@ -1541,7 +1643,7 @@ class StudyViewModel(
                 val scene = aiRepo.generateScience3DScene(profile, clean)
                 _science3DScene.value = scene
                 _selected3DPartId.value = scene.parts.firstOrNull()?.id
-                _snackbarMessage.value = "3D মডেল তৈরি হয়েছে—অংশগুলোতে ট্যাপ করে বুঝে নাও!"
+                _isFullscreen3DOpen.value = true
                 if (profile.voiceEnabled) {
                     voiceCoach.speak("${scene.titleBn}। ${scene.summaryBn}")
                 }
@@ -1558,6 +1660,7 @@ class StudyViewModel(
                 if (builtinMatch != null) {
                     _science3DScene.value = builtinMatch
                     _selected3DPartId.value = builtinMatch.parts.firstOrNull()?.id
+                    _isFullscreen3DOpen.value = true
                     _snackbarMessage.value = "অফলাইন 3D মডেল (${builtinMatch.titleBn}) লোড হয়েছে। কাস্টম বিষয়ের জন্য API সেটআপ করুন।"
                 } else {
                     Log.e(TAG, "3D scene generation failed [${StudyAiRepository.causeChainSummary(e)}]", e)

@@ -16,6 +16,7 @@ import com.example.data.model.QuestionType
 import com.example.data.model.StudentProfile
 import com.example.data.model.StudyGroup
 import com.example.data.repository.StudyAiRepository
+import com.example.data.repository.StudyChatTurn
 import java.util.Calendar
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -50,7 +51,7 @@ class ExampleUnitTest {
 
     @Test
     fun science3DScenes_and_boardPriority_and_tricks_areValid() {
-        assertEquals(6, BuiltinScience3DScenes.allScenes.size)
+        assertEquals(11, BuiltinScience3DScenes.allScenes.size)
         BuiltinScience3DScenes.allScenes.forEach { scene ->
             assertTrue(scene.parts.size >= 4)
             val ids = scene.parts.map { it.id }.toSet()
@@ -59,6 +60,10 @@ class ExampleUnitTest {
                 assertTrue(link.toId in ids)
             }
         }
+        val heartScene = BuiltinScience3DScenes.allScenes.first { it.id == "human_heart" }
+        assertTrue(heartScene.parts.size >= 8)
+        assertTrue(heartScene.parts.map { it.shape }.distinct().size >= 3)
+
         assertTrue(MathTricksCatalog.allTricks.size >= 10)
         val mathGuide = BoardPriorityCatalog.getPriorityGuide("সাধারণ গণিত", 10, StudyGroup.HUMANITIES)
         assertTrue(mathGuide.chapters.size >= 7)
@@ -263,5 +268,16 @@ class ExampleUnitTest {
             forceNextWeek = true,
         )
         assertTrue(next > now + 6L * 24L * 60L * 60L * 1000L)
+    }
+
+    @Test
+    fun studyChatTurn_preservesRoleSubjectAndText() {
+        val userTurn = StudyChatTurn(isUser = true, text = "নিউটনের দ্বিতীয় সূত্র বুঝিয়ে দিন", subjectTag = "পদার্থবিজ্ঞান")
+        val modelTurn = StudyChatTurn(isUser = false, text = "ভরবেগের পরিবর্তনের হার প্রযুক্ত বলের সমানুপাতিক।")
+        assertTrue(userTurn.isUser)
+        assertEquals("পদার্থবিজ্ঞান", userTurn.subjectTag)
+        assertFalse(modelTurn.isUser)
+        assertEquals("সব বিষয়", modelTurn.subjectTag)
+        assertTrue(userTurn.id != modelTurn.id)
     }
 }

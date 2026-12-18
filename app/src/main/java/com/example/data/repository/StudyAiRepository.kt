@@ -103,6 +103,14 @@ data class SmartRoutineOutput(
     val items: List<SmartRoutineItem>,
 )
 
+data class StudyChatTurn(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    val isUser: Boolean,
+    val text: String,
+    val subjectTag: String = "সব বিষয়",
+    val timestampMillis: Long = System.currentTimeMillis(),
+)
+
 class StudyAiRepository(
     private val apiKeyPreferences: ApiKeyPreferences,
 ) {
@@ -153,6 +161,21 @@ class StudyAiRepository(
     private fun buildSystemInstruction(profile: StudentProfile): Content = content {
         text(buildSystemText(profile))
     }
+
+    private fun buildStudyTalkSystemText(profile: StudentProfile, subjectFocus: String): String = """
+        ${buildSystemText(profile)}
+
+        =========================================
+        বিশেষ মোড: "শুধু পড়াশোনা আলাপ মোড" (Strict Study-Only Voice & Chat Mode)
+        বর্তমান আলোচনার বিষয়: $subjectFocus
+        =========================================
+        কঠোর ও অটল নিয়মাবলি:
+        ১. এই মোডে তুমি **শুধুমাত্র** পড়াশোনা, পাঠ্যবই, বিজ্ঞান, গণিত, বাংলা, ইংরেজি, ইতিহাস, ভূগোল, ICT, সৃজনশীল (CQ), MCQ, পরীক্ষার প্রস্তুতি এবং পড়া মনে রাখার কৌশল নিয়েই কথা বলবে।
+        ২. যদি শিক্ষার্থী পড়াশোনার বাইরের কোনো বিষয় (যেমন: গল্পগুজব, আড্ডা, সিনেমা, নাটক, গান, গেম, খেলাধুলা, ব্যক্তিগত গল্প, প্রেম-সম্পর্ক, রাজনীতি, মজার কৌতুক বা অপ্রাসঙ্গিক কথাবার্তা) নিয়ে কথা বলে বা অনুরোধ করে, তবে **একদমই উত্তর বা গল্প করবে না**। বরং ভদ্র কিন্তু দৃঢ় শিক্ষকের কণ্ঠে সরাসরি জানাবে:
+           "এই মোডে আমি শুধু তোমার পড়াশোনা নিয়েই কথা বলি! বাইরের গল্প বা আড্ডা এখানে করা যাবে না। চলো $subjectFocus বা তোমার পাঠ্যবইয়ের কোন অধ্যায় বা প্রশ্ন বুঝতে চাও তা বলো।"
+        ৩. শিক্ষার্থী যেন ভয়েসে বা লেখায় তোমার সাথে স্বাভাবিকভাবে কথা বলতে পারে—তাই উত্তর হবে সহজ, প্রাণবন্ত, মুখে বলার উপযোগী প্রাঞ্জল বাংলায় (সাধারণত ২টি ছোট প্যারা, ভারী *, # চিহ্ন ছাড়া)।
+        ৪. প্রতিটি পড়াশোনা বিষয়ক উত্তরের শেষে কথাবার্তা চালিয়ে যাওয়ার জন্য ১টি ছোট প্রশ্ন বা পরবর্তী বোঝার ধাপ জিজ্ঞাসা করবে।
+    """.trimIndent()
 
     // --- Structured Schemas ---
 
@@ -221,38 +244,42 @@ class StudyAiRepository(
 
     private val science3DSchema = Schema.obj(
         properties = mapOf(
-            "titleBn" to Schema.string("3D বিজ্ঞান মডেলের বাংলা শিরোনাম"),
-            "subjectBn" to Schema.string("বিজ্ঞান শাখা যেমন পদার্থবিজ্ঞান / রসায়ন / জীববিজ্ঞান / ভূগোল"),
-            "summaryBn" to Schema.string("পুরো 3D মডেলের সংক্ষিপ্ত বাংলা ব্যাখ্যা"),
+            "titleBn" to Schema.string("3D মডেলের বাংলা শিরোনাম"),
+            "subjectBn" to Schema.string("শাখা বা বিষয় যেমন জীববিজ্ঞান / পদার্থবিজ্ঞান / রসায়ন / যন্ত্রকৌশল"),
+            "summaryBn" to Schema.string("পুরো 3D মডেলের শুরু থেকে শেষ পর্যন্ত বিস্তারিত বাংলা ব্যাখ্যা"),
             "atmosphere" to Schema.string("space, bio, optics, chemistry, অথবা quantum"),
-            "showOrbitGuides" to Schema.boolean("কক্ষপথ রিং দেখানো হবে কিনা"),
+            "showOrbitGuides" to Schema.boolean("কক্ষপথ রিং দেখানো হবে কিনা (শুধু সৌরজগৎ/পরমাণু হলে true)"),
             "parts" to Schema.array(
                 items = Schema.obj(
                     properties = mapOf(
                         "id" to Schema.string("সংক্ষিপ্ত ইংরেজি আইডি যেমন p1, p2"),
-                        "nameBn" to Schema.string("অংশটির বাংলা নাম"),
+                        "nameBn" to Schema.string("অংশটির বাংলা ও পরিভাষা নাম"),
                         "subtitleTagBn" to Schema.string("১-২ শব্দের সংক্ষিপ্ত লেবেল"),
-                        "roleBn" to Schema.string("অংশটির সংক্ষিপ্ত ভূমিকা"),
-                        "explanationBn" to Schema.string("অংশটির ২-৩ বাক্যে সহজ বাংলা ব্যাখ্যা ও পরীক্ষার টিপস"),
-                        "shape" to Schema.string("sphere, capsule, cube, cylinder, prism, ringed, অথবা helix"),
-                        "x" to Schema.double("-0.85 থেকে 0.85 এর মধ্যে X স্থানাঙ্ক"),
-                        "y" to Schema.double("-0.85 থেকে 0.85 এর মধ্যে Y স্থানাঙ্ক"),
-                        "z" to Schema.double("-0.85 থেকে 0.85 এর মধ্যে Z স্থানাঙ্ক"),
-                        "radius" to Schema.double("0.10 থেকে 0.26 এর মধ্যে ব্যাসার্ধ"),
-                        "colorHex" to Schema.string("৬ অঙ্কের হেক্স রঙ যেমন #D84315 বা #1565C0"),
+                        "roleBn" to Schema.string("অংশটির মূল কাজ বা ভূমিকা"),
+                        "explanationBn" to Schema.string("অংশটির পূর্ণাঙ্গ ৩-৫ বাক্যের বাংলা ব্যাখ্যা ও পরীক্ষার টিপস"),
+                        "shape" to Schema.string("heart_chamber, vessel_tube, brain_lobe, kidney_bean, eye_globe, lungs, cone_pyramid, dna_helix, petal, gear, disc, capsule, cube, cylinder, prism, ringed, helix, sac, nucleus, অথবা sphere"),
+                        "x" to Schema.double("-0.90 থেকে 0.90 এর মধ্যে X স্থানাঙ্ক"),
+                        "y" to Schema.double("-0.90 থেকে 0.90 এর মধ্যে Y স্থানাঙ্ক"),
+                        "z" to Schema.double("-0.90 থেকে 0.90 এর মধ্যে Z স্থানাঙ্ক"),
+                        "radius" to Schema.double("0.08 থেকে 0.28 এর মধ্যে ব্যাসার্ধ"),
+                        "scaleX" to Schema.double("0.5 থেকে 2.2 এর মধ্যে অনুভূমিক স্কেল"),
+                        "scaleY" to Schema.double("0.5 থেকে 2.4 এর মধ্যে উল্লম্ব স্কেল"),
+                        "rotDeg" to Schema.double("-180 থেকে 180 এর মধ্যে ঘূর্ণন কোণ ডিগ্রিতে"),
+                        "colorHex" to Schema.string("৬ অঙ্কের হেক্স রঙ যেমন #B71C1C বা #1565C0"),
                     )
                 ),
-                description = "৫ থেকে ৭টি স্পর্শযোগ্য 3D অংশ"
+                description = "৮ থেকে ১২টি বাস্তবসম্মত ও নিখুঁত জ্যামিতিক/অঙ্গসংস্থানিক 3D অংশ"
             ),
             "links" to Schema.array(
                 items = Schema.obj(
                     properties = mapOf(
                         "fromId" to Schema.string("শুরুর অংশের id"),
                         "toId" to Schema.string("শেষের অংশের id"),
-                        "labelBn" to Schema.string("সংযোগ বা প্রক্রিয়ার বাংলা নাম"),
+                        "labelBn" to Schema.string("প্রবাহ, সংযোগ বা ক্রিয়ার বাংলা নাম"),
+                        "dashed" to Schema.boolean("ডটেড নির্দেশক কিনা"),
                     )
                 ),
-                description = "অংশগুলোর মধ্যকার সম্পর্ক বা রশ্মি"
+                description = "অংশগুলোর মধ্যকার সচল প্রবাহ, রক্তনালি, রশ্মি বা সংযোগ"
             )
         )
     )
@@ -343,6 +370,7 @@ class StudyAiRepository(
         promptText: String,
         bitmap: Bitmap? = null,
         responseJsonSchemaMime: Boolean = false,
+        conversationHistory: List<StudyChatTurn> = emptyList(),
     ): String {
         val cleanKey = sanitizeApiKey(config.apiKey)
         val effective = config.effectiveProvider
@@ -356,6 +384,7 @@ class StudyAiRepository(
                 promptText = promptText,
                 bitmap = bitmap,
                 responseJsonSchemaMime = responseJsonSchemaMime,
+                conversationHistory = conversationHistory,
             )
             AiApiProvider.ANTHROPIC -> callCustomAnthropicRest(
                 apiKey = cleanKey,
@@ -364,6 +393,7 @@ class StudyAiRepository(
                 systemText = systemText,
                 promptText = promptText,
                 bitmap = bitmap,
+                conversationHistory = conversationHistory,
             )
             else -> callCustomOpenAiCompatibleRest(
                 provider = effective,
@@ -374,6 +404,7 @@ class StudyAiRepository(
                 promptText = promptText,
                 bitmap = bitmap,
                 responseJsonSchemaMime = responseJsonSchemaMime,
+                conversationHistory = conversationHistory,
             )
         }
     }
@@ -386,6 +417,7 @@ class StudyAiRepository(
         promptText: String,
         bitmap: Bitmap? = null,
         responseJsonSchemaMime: Boolean = false,
+        conversationHistory: List<StudyChatTurn> = emptyList(),
     ): String = withContext(Dispatchers.IO) {
         val cleanKey = sanitizeApiKey(apiKey)
         if (cleanKey.isBlank()) {
@@ -396,12 +428,8 @@ class StudyAiRepository(
             "https://generativelanguage.googleapis.com/v1beta"
         }
         val preferredModel = normalizeCustomModelName(modelName)
-        val candidateModels = listOf(
-            preferredModel,
-            "gemini-2.5-flash",
-            "gemini-2.5-flash-lite",
-            "gemini-2.0-flash",
-        ).distinct()
+        // Strictly use the user's saved model across the entire app without silent switching
+        val candidateModels = listOf(preferredModel)
 
         fun buildPayload(useJsonMime: Boolean): String {
             val parts = JSONArray().apply {
@@ -419,6 +447,20 @@ class StudyAiRepository(
                     )
                 }
             }
+            val contentsArray = JSONArray().apply {
+                conversationHistory.takeLast(10).forEach { turn ->
+                    put(
+                        JSONObject()
+                            .put("role", if (turn.isUser) "user" else "model")
+                            .put("parts", JSONArray().put(JSONObject().put("text", turn.text)))
+                    )
+                }
+                put(
+                    JSONObject()
+                        .put("role", "user")
+                        .put("parts", parts)
+                )
+            }
             val bodyJson = JSONObject().apply {
                 if (systemText.isNotBlank()) {
                     put(
@@ -426,7 +468,7 @@ class StudyAiRepository(
                         JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemText)))
                     )
                 }
-                put("contents", JSONArray().put(JSONObject().put("parts", parts)))
+                put("contents", contentsArray)
                 put(
                     "generationConfig",
                     JSONObject().apply {
@@ -540,6 +582,7 @@ class StudyAiRepository(
         promptText: String,
         bitmap: Bitmap? = null,
         responseJsonSchemaMime: Boolean = false,
+        conversationHistory: List<StudyChatTurn> = emptyList(),
     ): String = withContext(Dispatchers.IO) {
         val cleanKey = sanitizeApiKey(apiKey)
         val endpoint = normalizeOpenAiCompletionsUrl(provider, baseUrl)
@@ -553,6 +596,13 @@ class StudyAiRepository(
             val messages = JSONArray()
             if (systemText.isNotBlank()) {
                 messages.put(JSONObject().put("role", "system").put("content", systemText))
+            }
+            conversationHistory.takeLast(10).forEach { turn ->
+                messages.put(
+                    JSONObject()
+                        .put("role", if (turn.isUser) "user" else "assistant")
+                        .put("content", turn.text)
+                )
             }
             val userMsg = JSONObject().put("role", "user")
             if (includeImage && bitmap != null) {
@@ -673,6 +723,7 @@ class StudyAiRepository(
         systemText: String,
         promptText: String,
         bitmap: Bitmap? = null,
+        conversationHistory: List<StudyChatTurn> = emptyList(),
     ): String = withContext(Dispatchers.IO) {
         val cleanKey = sanitizeApiKey(apiKey)
         if (cleanKey.isBlank()) throw CustomApiException(400, "Claude API Key খালি রয়েছে।")
@@ -695,11 +746,29 @@ class StudyAiRepository(
             }
             put(JSONObject().put("type", "text").put("text", promptText))
         }
+        val messagesArr = JSONArray()
+        conversationHistory.takeLast(10).forEach { turn ->
+            val role = if (turn.isUser) "user" else "assistant"
+            if (messagesArr.length() == 0 && role == "assistant") return@forEach
+            val prev = if (messagesArr.length() > 0) messagesArr.getJSONObject(messagesArr.length() - 1) else null
+            if (prev != null && prev.optString("role") == role) {
+                prev.put("content", "${prev.optString("content")}\n${turn.text}")
+            } else {
+                messagesArr.put(JSONObject().put("role", role).put("content", turn.text))
+            }
+        }
+        val lastRole = if (messagesArr.length() > 0) messagesArr.getJSONObject(messagesArr.length() - 1).optString("role") else ""
+        if (lastRole == "user" && bitmap == null) {
+            val prev = messagesArr.getJSONObject(messagesArr.length() - 1)
+            prev.put("content", "${prev.optString("content")}\n$promptText")
+        } else {
+            messagesArr.put(JSONObject().put("role", "user").put("content", contentArr))
+        }
         val payload = JSONObject().apply {
             put("model", modelName.ifBlank { AiApiProvider.ANTHROPIC.defaultModel })
             put("max_tokens", 4096)
             if (systemText.isNotBlank()) put("system", systemText)
-            put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", contentArr)))
+            put("messages", messagesArr)
         }.toString()
 
         val req = Request.Builder()
@@ -1126,28 +1195,32 @@ class StudyAiRepository(
         topicBn: String,
     ): Science3DScene {
         val promptText = """
-            শিক্ষার্থী শ্রেণি ${profile.studentClass}-এর বিজ্ঞানের এই বিষয়টি বাস্তবসম্মত 3D মডেলে ধরে ধরে বুঝতে চায়:
+            শিক্ষার্থী শ্রেণি ${profile.studentClass}-এর এই বিষয়টি একদম বাস্তবসম্মত ও নিখুঁত 3D মডেলে শুরু থেকে শেষ পর্যন্ত বুঝতে চায়:
             "$topicBn"
             
-            একটি ইন্টারেক্টিভ 3D মডেলের ডেটা তৈরি করো:
-            - ৫ থেকে ৭টি মূল অংশ (`parts`) বানাও যাদের `x`, `y`, `z` মান `-0.8` থেকে `0.8`-এর মধ্যে বিভিন্ন দিকে ত্রিমাত্রিকভাবে ছড়ানো থাকবে।
-            - প্রতিটি অংশের উপযোগী `shape` ("sphere", "capsule", "cube", "cylinder", "prism", "ringed", অথবা "helix"), ১-২ শব্দের `subtitleTagBn`, উজ্জ্বল `colorHex` (#RRGGBB), স্পষ্ট বাংলা `nameBn`, সংক্ষিপ্ত `roleBn`, এবং ২-৩ বাক্যে সহজ `explanationBn` দাও।
-            - বিষয় অনুযায়ী `atmosphere` ("space", "bio", "optics", "chemistry", অথবা "quantum") দাও।
-            - অংশগুলোর মাঝে ক্রিয়া-প্রতিক্রিয়া বা প্রবাহ বোঝাতে `links` দাও।
+            কড়া নির্দেশনা (খুব গুরুত্বপূর্ণ):
+            1. শুধু গোল বল/সৌরজগৎ বানিও না! বিষয়টির আসল গঠন অনুযায়ী ৮ থেকে ১২টি বাস্তবসম্মত ত্রিমাত্রিক অংশ (`parts`) বানাও।
+            2. প্রতিটি অংশের আসল আকৃতি অনুযায়ী সঠিক `shape` বেছে নাও:
+               - অঙ্গ/বায়োলজি হলে: "heart_chamber", "vessel_tube", "lungs", "brain_lobe", "kidney_bean", "eye_globe", "dna_helix", "capsule", "sac", "petal"
+               - যন্ত্র/ইঞ্জিন/ভবন/আগ্নেয়গিরি/পৃথিবী হলে: "cone_pyramid", "gear", "cylinder", "cube", "disc", "vessel_tube", "prism", "ringed"
+               - রশ্মি/পরমাণু/অণু হলে: "helix", "nucleus", "light_source", "prism", "sphere"
+            3. `x`, `y`, `z` (`-0.85`..`0.85`), `scaleX` (`0.6`..`2.0`), `scaleY` (`0.6`..`2.2`), `rotDeg` (`-180`..`180`), ও `radius` (`0.08`..`0.26`) নিখুঁতভাবে বসাও যেন সব অংশ মিলে আসল বস্তুটির বাস্তব ত্রিমাত্রিক রূপ তৈরি হয় (যেমন হৃৎপিণ্ডে ৪ প্রকোষ্ঠ + অ্যাওর্টা + শিরা + ধমনি, গাড়ির ইঞ্জিনে পিস্টন + ক্র্যাঙ্কশ্যাফট + গিয়ার, ফুলে পাপড়ি + বৃতি + গর্ভাশয় + পুংকেশর)।
+            4. প্রতিটি অংশের জন্য স্পষ্ট বাংলা `nameBn`, ১-২ শব্দের `subtitleTagBn`, `roleBn`, এবং সম্পূর্ণ ৩-৫ বাক্যের `explanationBn` দাও।
+            5. বিষয় অনুযায়ী `atmosphere` ("bio", "space", "optics", "chemistry", অথবা "quantum") দাও এবং রক্ত/শক্তি/সংকেত প্রবাহের `links` দাও।
         """.trimIndent()
 
         val apiConfig = apiKeyPreferences.getApiConfig()
         val rawJson = if (apiConfig.isCustomConfigured) {
             callUniversalCustomAi(
                 config = apiConfig,
-                systemText = "Return valid JSON: {titleBn, subjectBn, summaryBn, atmosphere, showOrbitGuides, parts:[{id,nameBn,subtitleTagBn,roleBn,explanationBn,shape,x,y,z,radius,colorHex}], links:[{fromId,toId,labelBn}]}. Language: Bengali.",
+                systemText = "Return valid JSON: {titleBn, subjectBn, summaryBn, atmosphere, showOrbitGuides, parts:[{id,nameBn,subtitleTagBn,roleBn,explanationBn,shape,x,y,z,radius,scaleX,scaleY,rotDeg,colorHex}], links:[{fromId,toId,labelBn,dashed}]}. Make parts truly multi-shaped and anatomically/structurally faithful to the requested subject. Language: Bengali.",
                 promptText = promptText,
                 bitmap = null,
                 responseJsonSchemaMime = true,
             )
         } else {
-            val primary by lazy { createJsonModel("gemini-4-hydrogen", ThinkingLevel.LOW, profile, science3DSchema, 4096) }
-            val fallback by lazy { createJsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, profile, science3DSchema, 4096) }
+            val primary by lazy { createJsonModel("gemini-4-hydrogen", ThinkingLevel.LOW, profile, science3DSchema, 6144) }
+            val fallback by lazy { createJsonModel("gemini-3.5-flash-lite", ThinkingLevel.MINIMAL, profile, science3DSchema, 6144) }
             runWithFallback(primary, fallback) { model ->
                 val sb = StringBuilder()
                 model.generateContentStream(promptText).collect { chunk ->
@@ -1160,17 +1233,30 @@ class StudyAiRepository(
         if (rawJson.isBlank()) throw IllegalStateException("3D মডেল তৈরি করা যায়নি।")
         val json = JSONObject(extractJsonPayload(rawJson))
         val partsArr = json.optJSONArray("parts") ?: JSONArray()
-        val palette = listOf(0xFF1565C0L, 0xFFD84315L, 0xFF2E7D32L, 0xFF6A1B9AL, 0xFFF57F17L, 0xFF00838FL, 0xFFC62828L)
+        val palette = listOf(0xFFB71C1CL, 0xFF1565C0L, 0xFF2E7D32L, 0xFFD84315L, 0xFF6A1B9AL, 0xFF00838FL, 0xFFF57F17L)
         val parts = (0 until partsArr.length()).map { i ->
             val o = partsArr.getJSONObject(i)
             val hex = o.optString("colorHex", "").trim().removePrefix("#")
             val parsedColor = hex.toLongOrNull(16)?.let { 0xFF000000L or (it and 0xFFFFFFL) } ?: palette[i % palette.size]
             val parsedShape = when (o.optString("shape", "").lowercase().trim()) {
+                "heart_chamber", "heart" -> com.example.data.model.Science3DShape.HEART_CHAMBER
+                "vessel_tube", "vessel", "tube", "pipe", "arch" -> com.example.data.model.Science3DShape.VESSEL_TUBE
+                "lungs", "lungs_pair" -> com.example.data.model.Science3DShape.LUNGS_PAIR
+                "brain_lobe", "brain", "lobe" -> com.example.data.model.Science3DShape.BRAIN_LOBE
+                "kidney_bean", "kidney", "bean" -> com.example.data.model.Science3DShape.KIDNEY_BEAN
+                "eye_globe", "eye", "lens" -> com.example.data.model.Science3DShape.EYE_GLOBE
+                "cone_pyramid", "cone", "pyramid", "volcano", "mountain" -> com.example.data.model.Science3DShape.CONE_PYRAMID
+                "dna_helix", "dna" -> com.example.data.model.Science3DShape.DNA_HELIX_CORE
+                "petal", "flower_petal", "leaf" -> com.example.data.model.Science3DShape.FLOWER_PETAL
+                "gear", "gear_wheel", "valve", "wheel" -> com.example.data.model.Science3DShape.GEAR_WHEEL
+                "disc", "disc_plate", "plate", "retina" -> com.example.data.model.Science3DShape.DISC_PLATE
                 "capsule" -> com.example.data.model.Science3DShape.ORGANELLE_CAPSULE
-                "cube" -> com.example.data.model.Science3DShape.CUBE_WALL
-                "cylinder" -> com.example.data.model.Science3DShape.CYLINDER_CORE
+                "sac", "vacuole" -> com.example.data.model.Science3DShape.VACUOLE_SAC
+                "cube", "block" -> com.example.data.model.Science3DShape.CUBE_WALL
+                "cylinder", "piston" -> com.example.data.model.Science3DShape.CYLINDER_CORE
                 "prism" -> com.example.data.model.Science3DShape.GLASS_PRISM
-                "ringed" -> com.example.data.model.Science3DShape.PLANET_RINGED
+                "light_source", "light", "flame" -> com.example.data.model.Science3DShape.LIGHT_BEAM_SOURCE
+                "ringed", "ring" -> com.example.data.model.Science3DShape.PLANET_RINGED
                 "helix" -> com.example.data.model.Science3DShape.HELIX_NODE
                 "nucleus" -> com.example.data.model.Science3DShape.NUCLEUS_CLUSTER
                 else -> com.example.data.model.Science3DShape.SPHERE
@@ -1181,13 +1267,16 @@ class StudyAiRepository(
                 nameBn = name,
                 roleBn = o.optString("roleBn", "মূল উপাদান"),
                 explanationBn = o.optString("explanationBn", "এই অংশটি বিষয়টির গুরুত্বপূর্ণ ভূমিকা পালন করে।"),
-                x = o.optDouble("x", 0.0).toFloat().coerceIn(-0.9f, 0.9f),
-                y = o.optDouble("y", 0.0).toFloat().coerceIn(-0.9f, 0.9f),
-                z = o.optDouble("z", 0.0).toFloat().coerceIn(-0.9f, 0.9f),
-                radius = o.optDouble("radius", 0.16).toFloat().coerceIn(0.09f, 0.28f),
+                x = o.optDouble("x", 0.0).toFloat().coerceIn(-0.92f, 0.92f),
+                y = o.optDouble("y", 0.0).toFloat().coerceIn(-0.92f, 0.92f),
+                z = o.optDouble("z", 0.0).toFloat().coerceIn(-0.92f, 0.92f),
+                radius = o.optDouble("radius", 0.16).toFloat().coerceIn(0.08f, 0.28f),
                 colorArgb = parsedColor,
                 shape = parsedShape,
-                subtitleTagBn = o.optString("subtitleTagBn", "").ifBlank { name.take(14) },
+                subtitleTagBn = o.optString("subtitleTagBn", "").ifBlank { name.take(16) },
+                scaleX = o.optDouble("scaleX", 1.0).toFloat().coerceIn(0.5f, 2.2f),
+                scaleY = o.optDouble("scaleY", 1.0).toFloat().coerceIn(0.5f, 2.4f),
+                rotDeg = o.optDouble("rotDeg", 0.0).toFloat().coerceIn(-180f, 180f),
             )
         }
         val linksArr = json.optJSONArray("links") ?: JSONArray()
@@ -1197,6 +1286,7 @@ class StudyAiRepository(
                 fromId = o.optString("fromId"),
                 toId = o.optString("toId"),
                 labelBn = o.optString("labelBn"),
+                dashed = o.optBoolean("dashed", false),
             )
         }
         val parsedAtmos = when (json.optString("atmosphere", "").lowercase().trim()) {
@@ -1209,8 +1299,8 @@ class StudyAiRepository(
         return Science3DScene(
             id = "ai_${topicBn.hashCode()}",
             titleBn = json.optString("titleBn", "$topicBn (3D)"),
-            subjectBn = json.optString("subjectBn", "বিজ্ঞান 3D"),
-            summaryBn = json.optString("summaryBn", "$topicBn-এর ইন্টারেক্টিভ 3D বিশ্লেষণ।"),
+            subjectBn = json.optString("subjectBn", "বাস্তবসম্মত 3D"),
+            summaryBn = json.optString("summaryBn", "$topicBn-এর পূর্ণাঙ্গ ত্রিমাত্রিক বিশ্লেষণ।"),
             parts = parts,
             links = links,
             showOrbitGuides = json.optBoolean("showOrbitGuides", false),
@@ -1399,6 +1489,70 @@ class StudyAiRepository(
             }
         }
         if (!emitted) throw IllegalStateException("ব্যাকরণ ব্যাখ্যা তৈরি করা যায়নি।")
+    }
+
+    fun talkAboutStudyOnlyStream(
+        profile: StudentProfile,
+        subjectFocus: String,
+        history: List<StudyChatTurn>,
+        userMessage: String,
+    ): Flow<String> = flow {
+        val systemText = buildStudyTalkSystemText(profile, subjectFocus)
+        val cleanPrompt = "[বিষয় ফোকাস: $subjectFocus] $userMessage"
+        val apiConfig = apiKeyPreferences.getApiConfig()
+        if (apiConfig.isCustomConfigured) {
+            val text = callUniversalCustomAi(
+                config = apiConfig,
+                systemText = systemText,
+                promptText = cleanPrompt,
+                bitmap = null,
+                responseJsonSchemaMime = false,
+                conversationHistory = history,
+            )
+            emit(text)
+            return@flow
+        }
+
+        val talkInstruction = content { text(systemText) }
+        val primary by lazy {
+            ensureFirebaseAppInitializedOrThrow()
+            Firebase.ai.generativeModel(
+                modelName = "gemini-4-hydrogen",
+                generationConfig = generationConfig {
+                    thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.LOW }
+                },
+                systemInstruction = talkInstruction,
+            )
+        }
+        val fallback by lazy {
+            ensureFirebaseAppInitializedOrThrow()
+            Firebase.ai.generativeModel(
+                modelName = "gemini-3.5-flash-lite",
+                generationConfig = generationConfig {
+                    thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.MINIMAL }
+                },
+                systemInstruction = talkInstruction,
+            )
+        }
+
+        val firebaseHistory = history.takeLast(10).map { turn ->
+            content(if (turn.isUser) "user" else "model") { text(turn.text) }
+        }
+        var emitted = false
+        val buffer = StringBuilder()
+        runWithFallback(primary, fallback) { model ->
+            buffer.clear()
+            val chat = model.startChat(history = firebaseHistory)
+            chat.sendMessageStream(cleanPrompt).collect { chunk ->
+                val delta = chunk.text
+                if (!delta.isNullOrEmpty()) {
+                    buffer.append(delta)
+                    emitted = true
+                    emit(buffer.toString())
+                }
+            }
+        }
+        if (!emitted) throw IllegalStateException("পড়াশোনা আলাপের উত্তর পাওয়া যায়নি।")
     }
 
     companion object {
