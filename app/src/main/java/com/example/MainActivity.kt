@@ -88,6 +88,7 @@ import com.example.ui.WeeklyParentReportDialog
 import com.example.ui.signOutUser
 import com.example.ui.theme.ShikshaGuruTheme
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -149,15 +150,27 @@ fun AppContent(
     val scope = rememberCoroutineScope()
     val apiPrefs = remember(context) { ApiKeyPreferences(context) }
     val isGuestMode by apiPrefs.isGuestModeFlow.collectAsStateWithLifecycle(initialValue = false)
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    val firebaseReady = remember(context) {
+        runCatching { FirebaseApp.getApps(context).isNotEmpty() }.getOrDefault(false)
+    }
+    var currentUser by remember(firebaseReady) {
+        mutableStateOf(
+            if (firebaseReady) runCatching { Firebase.auth.currentUser }.getOrNull() else null
+        )
+    }
 
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
-        }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose {
-            Firebase.auth.removeAuthStateListener(listener)
+    DisposableEffect(firebaseReady) {
+        if (!firebaseReady) {
+            onDispose {}
+        } else {
+            val auth = runCatching { Firebase.auth }.getOrNull()
+            val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+                currentUser = firebaseAuth.currentUser
+            }
+            auth?.addAuthStateListener(listener)
+            onDispose {
+                auth?.removeAuthStateListener(listener)
+            }
         }
     }
 
@@ -192,7 +205,7 @@ fun AppContent(
             AuthScreen(
                 onAuthSuccess = {
                     scope.launch { apiPrefs.setGuestMode(false) }
-                    currentUser = Firebase.auth.currentUser
+                    currentUser = if (firebaseReady) runCatching { Firebase.auth.currentUser }.getOrNull() else null
                 },
                 onGuestSignIn = {
                     scope.launch { apiPrefs.setGuestMode(true) }
