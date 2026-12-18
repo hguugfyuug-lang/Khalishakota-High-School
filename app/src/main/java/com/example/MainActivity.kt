@@ -33,8 +33,10 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -325,7 +327,15 @@ fun MainStudyShell(
     val snackbarHostState = remember { SnackbarHostState() }
     LaunchedEffect(snackbarMessage) {
         snackbarMessage?.let { msg ->
-            snackbarHostState.showSnackbar(msg)
+            val needsApiSetupAction = "API Key" in msg || "API সেটআপ" in msg || "App Check" in msg
+            val result = snackbarHostState.showSnackbar(
+                message = msg,
+                actionLabel = if (needsApiSetupAction) "API সেটআপ" else null,
+                duration = if (needsApiSetupAction) SnackbarDuration.Long else SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed && needsApiSetupAction) {
+                showUniversalApiDialog = true
+            }
             viewModel.clearSnackbar()
         }
     }

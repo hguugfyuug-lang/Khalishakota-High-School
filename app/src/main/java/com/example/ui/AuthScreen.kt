@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -221,14 +222,20 @@ fun AuthScreen(
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(Unit) {
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = onAuthSuccess,
-            onUnauthenticated = {},
-            scope = scope,
-        )
+    val firebaseAvailable = remember(context) {
+        isFirebaseReady(context) && resolveDefaultWebClientId(context) != null
+    }
+
+    LaunchedEffect(firebaseAvailable) {
+        if (firebaseAvailable) {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = onAuthSuccess,
+                onUnauthenticated = {},
+                scope = scope,
+            )
+        }
     }
 
     Box(
@@ -244,6 +251,7 @@ fun AuthScreen(
                 )
             )
             .statusBarsPadding()
+            .navigationBarsPadding()
             .padding(20.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -321,67 +329,91 @@ fun AuthScreen(
                 }
             }
 
-            Button(
-                onClick = {
-                    errorMessage = null
-                    isLoading = true
-                    onGoogleSignInClicked(
-                        context = context,
-                        credentialManager = credentialManager,
-                        onAuthSuccess = {
-                            isLoading = false
-                            onAuthSuccess()
-                        },
-                        onAuthError = { msg ->
-                            isLoading = false
-                            errorMessage = msg
-                        },
-                        scope = scope,
-                        onAuthCancelled = { isLoading = false },
-                    )
-                },
-                enabled = !isLoading,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(54.dp)
-                    .testTag("google_sign_in_button"),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                ),
-            ) {
-                if (isLoading) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(22.dp),
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        strokeWidth = 2.dp,
-                    )
+            if (firebaseAvailable) {
+                Button(
+                    onClick = {
+                        errorMessage = null
+                        isLoading = true
+                        onGoogleSignInClicked(
+                            context = context,
+                            credentialManager = credentialManager,
+                            onAuthSuccess = {
+                                isLoading = false
+                                onAuthSuccess()
+                            },
+                            onAuthError = { msg ->
+                                isLoading = false
+                                errorMessage = msg
+                            },
+                            scope = scope,
+                            onAuthCancelled = { isLoading = false },
+                        )
+                    },
+                    enabled = !isLoading,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .testTag("google_sign_in_button"),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                ) {
+                    if (isLoading) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(22.dp),
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text("প্রবেশ করা হচ্ছে...")
+                    } else {
+                        Icon(Icons.Default.VerifiedUser, contentDescription = null)
+                        Spacer(Modifier.width(10.dp))
+                        Text("Gmail / Google দিয়ে প্রবেশ করুন", style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = onGuestSignIn,
+                    enabled = !isLoading,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("guest_sign_in_button"),
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    Icon(Icons.Default.Person, contentDescription = null)
                     Spacer(Modifier.width(10.dp))
-                    Text("প্রবেশ করা হচ্ছে...")
-                } else {
-                    Icon(Icons.Default.VerifiedUser, contentDescription = null)
+                    Text("গেস্ট হিসেবে প্রবেশ করুন (ফোনে আজীবন সেভ)", style = MaterialTheme.typography.labelLarge)
+                }
+            } else {
+                Button(
+                    onClick = onGuestSignIn,
+                    enabled = !isLoading,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp)
+                        .testTag("guest_sign_in_button"),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary,
+                    ),
+                ) {
+                    Icon(Icons.Default.Person, contentDescription = null)
                     Spacer(Modifier.width(10.dp))
-                    Text("Gmail / Google দিয়ে প্রবেশ করুন", style = MaterialTheme.typography.labelLarge)
+                    Text("শুরু করুন (ফোনে আজীবন সেভ)", style = MaterialTheme.typography.labelLarge)
                 }
             }
 
-            OutlinedButton(
-                onClick = onGuestSignIn,
-                enabled = !isLoading,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(52.dp)
-                    .testTag("guest_sign_in_button"),
-                shape = RoundedCornerShape(16.dp),
-            ) {
-                Icon(Icons.Default.Person, contentDescription = null)
-                Spacer(Modifier.width(10.dp))
-                Text("গেস্ট হিসেবে প্রবেশ করুন (ফোনে আজীবন সেভ)", style = MaterialTheme.typography.labelLarge)
-            }
-
             Text(
-                text = "Google দিয়ে ঢুকলে ক্লাউডে সিঙ্ক হবে, আর গেস্ট মোডেও ফোনে সব পড়া ও সারা জীবনের স্মৃতি স্থায়ীভাবে সংরক্ষিত থাকবে।",
+                text = if (firebaseAvailable) {
+                    "Google দিয়ে ঢুকলে ক্লাউডে সিঙ্ক হবে, আর গেস্ট মোডেও ফোনে সব পড়া ও সারা জীবনের স্মৃতি স্থায়ীভাবে সংরক্ষিত থাকবে।"
+                } else {
+                    "এই APK-তে ফোনেই আপনার সব পড়া ও পরীক্ষার স্মৃতি স্থায়ীভাবে সংরক্ষিত থাকবে, এবং ভেতর থেকে যেকোনো AI API Key (Gemini / ChatGPT / Groq) বসাতে পারবেন।"
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

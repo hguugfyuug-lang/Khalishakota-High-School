@@ -1514,6 +1514,20 @@ class StudyViewModel(
         }
     }
 
+    private fun findMatchingBuiltin3DScene(query: String): Science3DScene? {
+        val q = query.lowercase()
+        val id = when {
+            "heart" in q || "হৃৎ" in q || "হৃদ" in q || "রক্ত" in q -> "human_heart"
+            "atom" in q || "carbon" in q || "পরমাণু" in q || "কার্বন" in q -> "atom_bohr"
+            "solar" in q || "earth" in q || "sun" in q || "planet" in q || "সৌর" in q || "পৃথিবী" in q -> "solar_system"
+            "cell" in q || "plant" in q || "কোষ" in q || "উদ্ভিদ" in q -> "plant_cell"
+            "prism" in q || "light" in q || "rainbow" in q || "প্রিজম" in q || "আলো" in q -> "prism_light"
+            "water" in q || "h2o" in q || "molecule" in q || "পানি" in q || "অণু" in q -> "water_molecule"
+            else -> null
+        } ?: return null
+        return BuiltinScience3DScenes.allScenes.firstOrNull { it.id == id }
+    }
+
     fun generateCustom3DScene(topicBn: String) {
         val clean = topicBn.trim()
         if (clean.isBlank()) {
@@ -1536,8 +1550,19 @@ class StudyViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "3D scene generation failed [${StudyAiRepository.causeChainSummary(e)}]", e)
-                _snackbarMessage.value = StudyAiRepository.describeAiErrorBn(e, "3D মডেল তৈরি করা যায়নি।")
+                val builtinMatch = if (StudyAiRepository.isApiSetupRequiredError(e)) {
+                    findMatchingBuiltin3DScene(clean)
+                } else {
+                    null
+                }
+                if (builtinMatch != null) {
+                    _science3DScene.value = builtinMatch
+                    _selected3DPartId.value = builtinMatch.parts.firstOrNull()?.id
+                    _snackbarMessage.value = "অফলাইন 3D মডেল (${builtinMatch.titleBn}) লোড হয়েছে। কাস্টম বিষয়ের জন্য API সেটআপ করুন।"
+                } else {
+                    Log.e(TAG, "3D scene generation failed [${StudyAiRepository.causeChainSummary(e)}]", e)
+                    _snackbarMessage.value = StudyAiRepository.describeAiErrorBn(e, "3D মডেল তৈরি করা যায়নি।")
+                }
             } finally {
                 _isGenerating3D.value = false
             }

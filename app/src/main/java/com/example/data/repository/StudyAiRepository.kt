@@ -14,6 +14,7 @@ import com.example.data.model.Science3DPart
 import com.example.data.model.Science3DScene
 import com.example.data.model.StudentProfile
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.ai.GenerativeModel
 import com.google.firebase.ai.ai
 import com.google.firebase.ai.type.Content
@@ -258,17 +259,30 @@ class StudyAiRepository(
 
     // --- Firebase AI Logic Models (Lazy + ThinkingConfig + Failover) ---
 
+    private fun ensureFirebaseAppInitializedOrThrow() {
+        val initialized = runCatching { FirebaseApp.getInstance() }.isSuccess
+        if (!initialized) {
+            throw CustomApiException(
+                401,
+                "এখনো কোনো AI API Key বসানো হয়নি। 'API সেটআপ' বাটনে ট্যাপ করে Gemini, Groq, ChatGPT, OpenRouter বা যেকোনো কাস্টম API Key বসিয়ে নিন।"
+            )
+        }
+    }
+
     private fun createTextModel(
         modelName: String,
         level: ThinkingLevel,
         profile: StudentProfile,
-    ): GenerativeModel = Firebase.ai.generativeModel(
-        modelName = modelName,
-        generationConfig = generationConfig {
-            thinkingConfig = thinkingConfig { thinkingLevel = level }
-        },
-        systemInstruction = buildSystemInstruction(profile),
-    )
+    ): GenerativeModel {
+        ensureFirebaseAppInitializedOrThrow()
+        return Firebase.ai.generativeModel(
+            modelName = modelName,
+            generationConfig = generationConfig {
+                thinkingConfig = thinkingConfig { thinkingLevel = level }
+            },
+            systemInstruction = buildSystemInstruction(profile),
+        )
+    }
 
     private fun createJsonModel(
         modelName: String,
@@ -276,16 +290,19 @@ class StudyAiRepository(
         profile: StudentProfile,
         schema: Schema,
         maxTokens: Int = 4096,
-    ): GenerativeModel = Firebase.ai.generativeModel(
-        modelName = modelName,
-        generationConfig = generationConfig {
-            responseMimeType = "application/json"
-            responseSchema = schema
-            maxOutputTokens = maxTokens
-            thinkingConfig = thinkingConfig { thinkingLevel = level }
-        },
-        systemInstruction = buildSystemInstruction(profile),
-    )
+    ): GenerativeModel {
+        ensureFirebaseAppInitializedOrThrow()
+        return Firebase.ai.generativeModel(
+            modelName = modelName,
+            generationConfig = generationConfig {
+                responseMimeType = "application/json"
+                responseSchema = schema
+                maxOutputTokens = maxTokens
+                thinkingConfig = thinkingConfig { thinkingLevel = level }
+            },
+            systemInstruction = buildSystemInstruction(profile),
+        )
+    }
 
     private fun isTransientAiFailure(e: Exception): Boolean = isTransientFailure(e)
 
@@ -1512,6 +1529,10 @@ class StudyAiRepository(
             val joinedMsg = causes.mapNotNull { it.message }.joinToString(" ").lowercase()
             return error is UnknownException ||
                 causes.any { it is InvalidAPIKeyException } ||
+                causes.any { it is CustomApiException && it.httpCode in setOf(400, 401, 403) } ||
+                "firebaseapp" in joinedMsg ||
+                "not initialized" in joinedMsg ||
+                "api key বসানো" in joinedMsg ||
                 "app check" in joinedMsg ||
                 "api key" in joinedMsg ||
                 Regex("\\b(?:401|403)\\b").containsMatchIn(joinedMsg)
@@ -1562,11 +1583,13 @@ class StudyAiRepository(
             }
 
             if (causes.any { it is InvalidAPIKeyException } ||
+                "firebaseapp" in joinedMsg ||
+                "not initialized" in joinedMsg ||
                 "app check" in joinedMsg ||
                 "api key" in joinedMsg ||
                 Regex("\\b(?:401|403)\\b").containsMatchIn(joinedMsg)
             ) {
-                return "আলাদা ডাউনলোড করা APK-তে App Check অনুমোদন লাগে। উপরে বা রিপোর্ট ট্যাবে যেকোনো API Key (Gemini / Groq / OpenAI / OpenRouter / Custom) বসিয়ে 'সংযোগ পরীক্ষা' করুন।"
+                return "আলাদা APK-তে App Check বা বিল্ট-ইন Firebase না থাকায় আপনার নিজের একটি API Key (Gemini / Groq / ChatGPT / OpenRouter / Custom) লাগবে। 'API সেটআপ' বাটনে ট্যাপ করে Key বসিয়ে নিন।"
             }
 
             if (causes.any { it is PromptBlockedException || it is ResponseStoppedException }) {

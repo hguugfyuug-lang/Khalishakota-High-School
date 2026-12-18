@@ -157,6 +157,11 @@ class ExampleUnitTest {
         assertTrue(StudyAiRepository.describeAiErrorBn(appCheckForbidden).contains("App Check"))
         assertTrue(StudyAiRepository.isApiSetupRequiredError(appCheckForbidden))
 
+        val noFirebaseApp = IllegalStateException("Default FirebaseApp is not initialized in this process")
+        assertTrue(StudyAiRepository.isApiSetupRequiredError(noFirebaseApp))
+        assertFalse(StudyAiRepository.describeAiErrorBn(noFirebaseApp).contains("IllegalStateException"))
+        assertTrue(StudyAiRepository.describeAiErrorBn(noFirebaseApp).contains("API সেটআপ"))
+
         val timeoutErr = RuntimeException("wrapper", SocketTimeoutException("read timed out"))
         assertTrue(StudyAiRepository.isTransientFailure(timeoutErr))
         assertTrue(StudyAiRepository.describeAiErrorBn(timeoutErr).contains("সময়"))
