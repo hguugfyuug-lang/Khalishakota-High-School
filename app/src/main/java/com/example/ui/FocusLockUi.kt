@@ -38,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -68,13 +69,14 @@ fun UniversalApiSetupDialog(
     isTestingApi: Boolean,
     apiTestStatus: String?,
     onDismiss: () -> Unit,
-    onSave: (AiApiProvider, String, String, String) -> Unit,
-    onTest: (AiApiProvider, String, String, String) -> Unit,
+    onSave: (AiApiProvider, String, String, String, Boolean) -> Unit,
+    onTest: (AiApiProvider, String, String, String, Boolean) -> Unit,
 ) {
     var selectedProvider by remember(currentConfig.provider) { mutableStateOf(currentConfig.provider) }
     var apiKeyInput by remember(currentConfig.apiKey) { mutableStateOf(currentConfig.apiKey) }
     var baseUrlInput by remember(currentConfig.baseUrl) { mutableStateOf(currentConfig.baseUrl) }
     var modelInput by remember(currentConfig.modelName) { mutableStateOf(currentConfig.modelName) }
+    var autoFastEnabled by remember(currentConfig.autoFastModel) { mutableStateOf(currentConfig.autoFastModel) }
 
     val effective = AiApiProvider.resolveEffectiveProvider(selectedProvider, apiKeyInput, baseUrlInput)
 
@@ -120,10 +122,39 @@ fun UniversalApiSetupDialog(
                     color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
+                    val speedSuffix = if (currentConfig.fastestDetectedModel.isNotBlank() && currentConfig.fastestLatencyMs > 0L) {
+                        " • দ্রুততম: ${currentConfig.fastestDetectedModel} (${currentConfig.fastestLatencyMs}ms)"
+                    } else {
+                        ""
+                    }
                     Text(
-                        text = "প্রোভাইডার: ${effective.labelBn} • পুরো অ্যাপের মডেল: ${modelInput.ifBlank { effective.defaultModel }}",
+                        text = "প্রোভাইডার: ${effective.labelBn} • মডেল: ${modelInput.ifBlank { effective.defaultModel }}$speedSuffix",
                         style = MaterialTheme.typography.labelMedium,
                         modifier = Modifier.padding(10.dp),
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "অটো-ফাস্ট মডেল (সবচেয়ে দ্রুত উত্তর)",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "চালু থাকলে যে মডেল থেকে দ্রুত সাড়া আসে সেটিই অটো চলবে",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = autoFastEnabled,
+                        onCheckedChange = { autoFastEnabled = it },
+                        modifier = Modifier.testTag("dialog_auto_fast_model_switch"),
                     )
                 }
 
@@ -175,18 +206,18 @@ fun UniversalApiSetupDialog(
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
-                    onClick = { onTest(selectedProvider, apiKeyInput, baseUrlInput, modelInput) },
+                    onClick = { onTest(selectedProvider, apiKeyInput, baseUrlInput, modelInput, autoFastEnabled) },
                     enabled = !isTestingApi,
                 ) {
                     if (isTestingApi) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         Spacer(Modifier.width(6.dp))
                     }
-                    Text("পরীক্ষা")
+                    Text(if (autoFastEnabled) "ফাস্ট টেস্ট" else "পরীক্ষা")
                 }
                 Button(
                     onClick = {
-                        onSave(selectedProvider, apiKeyInput, baseUrlInput, modelInput)
+                        onSave(selectedProvider, apiKeyInput, baseUrlInput, modelInput, autoFastEnabled)
                         onDismiss()
                     },
                     modifier = Modifier.testTag("dialog_save_universal_api"),

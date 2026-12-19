@@ -33,9 +33,15 @@ import com.google.firebase.ai.type.thinkingConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -109,11 +115,16 @@ data class StudyChatTurn(
     val text: String,
     val subjectTag: String = "সব বিষয়",
     val timestampMillis: Long = System.currentTimeMillis(),
+    val isOffline: Boolean = false,
+    val modelBadge: String = "",
 )
 
 class StudyAiRepository(
     private val apiKeyPreferences: ApiKeyPreferences,
 ) {
+    private val _activeModelStatus = MutableStateFlow("")
+    val activeModelStatus: StateFlow<String> = _activeModelStatus.asStateFlow()
+
     private val ipv4FirstDns = object : Dns {
         override fun lookup(hostname: String): List<InetAddress> {
             val all = Dns.SYSTEM.lookup(hostname)
@@ -127,10 +138,49 @@ class StudyAiRepository(
         OkHttpClient.Builder()
             .dns(ipv4FirstDns)
             .retryOnConnectionFailure(true)
-            .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(28, TimeUnit.SECONDS)
+            .writeTimeout(18, TimeUnit.SECONDS)
+            .callTimeout(36, TimeUnit.SECONDS)
             .build()
+    }
+
+    private val probeHttpClient by lazy {
+        OkHttpClient.Builder()
+            .dns(ipv4FirstDns)
+            .retryOnConnectionFailure(true)
+            .connectTimeout(7, TimeUnit.SECONDS)
+            .readTimeout(9, TimeUnit.SECONDS)
+            .writeTimeout(7, TimeUnit.SECONDS)
+            .callTimeout(11, TimeUnit.SECONDS)
+            .build()
+    }
+
+    private suspend fun buildOrderedCandidateModels(config: UniversalApiConfig): List<String> {
+        val effective = config.effectiveProvider
+        val preferred = normalizeModelForProvider(effective, config.modelName)
+        if (!config.autoFastModel) {
+            return listOf(preferred)
+        }
+        val ordered = LinkedHashSet<String>()
+        if (config.fastestDetectedModel.isNotBlank()) {
+            ordered.add(normalizeModelForProvider(effective, config.fastestDetectedModel))
+        }
+        ordered.add(preferred)
+        AiApiProvider.fastCandidateModels(effective).forEach { ordered.add(it) }
+        return ordered.toList()
+    }
+
+    private suspend fun recordModelSuccess(modelName: String, latencyMs: Long, autoFastEnabled: Boolean) {
+        val clean = modelName.trim().removePrefix("models/")
+        _activeModelStatus.value = "⚡ $clean • ${latencyMs.coerceAtLeast(1L)}ms"
+        if (autoFastEnabled) {
+            apiKeyPreferences.saveFastestDetectedModel(clean, latencyMs)
+        }
+    }
+
+    fun markOfflineStatus() {
+        _activeModelStatus.value = "📴 অফলাইন নোট"
     }
 
     private fun buildSystemText(profile: StudentProfile): String {
@@ -374,12 +424,13 @@ class StudyAiRepository(
     ): String {
         val cleanKey = sanitizeApiKey(config.apiKey)
         val effective = config.effectiveProvider
-        val cleanModel = normalizeModelForProvider(effective, config.modelName)
+        val candidateModels = buildOrderedCandidateModels(config)
         return when (effective) {
             AiApiProvider.GEMINI -> callCustomGeminiRest(
                 apiKey = cleanKey,
                 baseUrl = config.baseUrl,
-                modelName = cleanModel,
+                candidateModels = candidateModels,
+                autoFastModel = config.autoFastModel,
                 systemText = systemText,
                 promptText = promptText,
                 bitmap = bitmap,
@@ -389,7 +440,8 @@ class StudyAiRepository(
             AiApiProvider.ANTHROPIC -> callCustomAnthropicRest(
                 apiKey = cleanKey,
                 baseUrl = config.baseUrl,
-                modelName = cleanModel,
+                candidateModels = candidateModels,
+                autoFastModel = config.autoFastModel,
                 systemText = systemText,
                 promptText = promptText,
                 bitmap = bitmap,
@@ -399,7 +451,8 @@ class StudyAiRepository(
                 provider = effective,
                 apiKey = cleanKey,
                 baseUrl = config.baseUrl,
-                modelName = cleanModel,
+                candidateModels = candidateModels,
+                autoFastModel = config.autoFastModel,
                 systemText = systemText,
                 promptText = promptText,
                 bitmap = bitmap,
@@ -412,12 +465,14 @@ class StudyAiRepository(
     private suspend fun callCustomGeminiRest(
         apiKey: String,
         baseUrl: String = "",
-        modelName: String,
+        candidateModels: List<String>,
+        autoFastModel: Boolean = true,
         systemText: String,
         promptText: String,
         bitmap: Bitmap? = null,
         responseJsonSchemaMime: Boolean = false,
         conversationHistory: List<StudyChatTurn> = emptyList(),
+        clientOverride: OkHttpClient? = null,
     ): String = withContext(Dispatchers.IO) {
         val cleanKey = sanitizeApiKey(apiKey)
         if (cleanKey.isBlank()) {
@@ -427,9 +482,8 @@ class StudyAiRepository(
         val cleanBase = baseUrl.trim().trimEnd('/').ifBlank {
             "https://generativelanguage.googleapis.com/v1beta"
         }
-        val preferredModel = normalizeCustomModelName(modelName)
-        // Strictly use the user's saved model across the entire app without silent switching
-        val candidateModels = listOf(preferredModel)
+        val activeClient = clientOverride ?: okHttpClient
+        val modelsToTry = candidateModels.ifEmpty { listOf("gemini-2.5-flash-lite", "gemini-2.5-flash") }
 
         fun buildPayload(useJsonMime: Boolean): String {
             val parts = JSONArray().apply {
@@ -484,7 +538,7 @@ class StudyAiRepository(
         }
 
         var lastError: Throwable? = null
-        for (candidateModel in candidateModels) {
+        for (candidateModel in modelsToTry) {
             val modes = if (responseJsonSchemaMime) listOf(true, false) else listOf(false)
             for (useJsonMime in modes) {
                 val modelSegment = candidateModel.removePrefix("models/")
@@ -499,8 +553,9 @@ class StudyAiRepository(
                     .post(buildPayload(useJsonMime).toRequestBody("application/json; charset=utf-8".toMediaType()))
                     .build()
 
+                val reqStart = System.currentTimeMillis()
                 try {
-                    okHttpClient.newCall(req).execute().use { resp ->
+                    activeClient.newCall(req).execute().use { resp ->
                         val raw = resp.body?.string().orEmpty()
                         if (!resp.isSuccessful) {
                             val apiMessage = parseProviderErrorMessage(raw)
@@ -552,6 +607,10 @@ class StudyAiRepository(
                         }
                         val resultText = sb.toString().trim()
                         if (resultText.isNotEmpty()) {
+                            val elapsed = (System.currentTimeMillis() - reqStart).coerceAtLeast(1L)
+                            if (clientOverride == null) {
+                                recordModelSuccess(modelSegment, elapsed, autoFastModel)
+                            }
                             return@withContext resultText
                         }
                         lastError = CustomApiException(500, "খালি উত্তর এসেছে (${firstCand.optString("finishReason")})")
@@ -567,6 +626,7 @@ class StudyAiRepository(
                     throw e
                 } catch (e: Exception) {
                     lastError = e
+                    // Fast fail to next model on transient timeout/reset when multiple candidates exist
                 }
             }
         }
@@ -577,12 +637,14 @@ class StudyAiRepository(
         provider: AiApiProvider,
         apiKey: String,
         baseUrl: String,
-        modelName: String,
+        candidateModels: List<String>,
+        autoFastModel: Boolean = true,
         systemText: String,
         promptText: String,
         bitmap: Bitmap? = null,
         responseJsonSchemaMime: Boolean = false,
         conversationHistory: List<StudyChatTurn> = emptyList(),
+        clientOverride: OkHttpClient? = null,
     ): String = withContext(Dispatchers.IO) {
         val cleanKey = sanitizeApiKey(apiKey)
         val endpoint = normalizeOpenAiCompletionsUrl(provider, baseUrl)
@@ -590,9 +652,10 @@ class StudyAiRepository(
             throw CustomApiException(400, "${provider.labelBn} API Key বা Base URL খালি রয়েছে।")
         }
 
-        val cleanModel = normalizeModelForProvider(provider, modelName)
+        val activeClient = clientOverride ?: okHttpClient
+        val modelsToTry = candidateModels.ifEmpty { listOf(provider.defaultModel) }
 
-        fun buildBody(useJsonFormat: Boolean, includeImage: Boolean): String {
+        fun buildBody(modelId: String, useJsonFormat: Boolean, includeImage: Boolean): String {
             val messages = JSONArray()
             if (systemText.isNotBlank()) {
                 messages.put(JSONObject().put("role", "system").put("content", systemText))
@@ -629,7 +692,7 @@ class StudyAiRepository(
             messages.put(userMsg)
 
             val root = JSONObject().apply {
-                put("model", cleanModel)
+                put("model", modelId)
                 put("messages", messages)
                 put("temperature", 0.65)
                 put("max_tokens", 4096)
@@ -657,60 +720,71 @@ class StudyAiRepository(
         }
 
         var lastError: Throwable? = null
-        for ((useJson, useImage) in attempts) {
-            val reqBuilder = Request.Builder()
-                .url(endpoint)
-                .header("Accept", "application/json")
-                .header("Content-Type", "application/json; charset=utf-8")
-            if (cleanKey.isNotBlank()) {
-                reqBuilder.header("Authorization", "Bearer $cleanKey")
-            }
-            if (provider == AiApiProvider.OPENROUTER || "openrouter.ai" in endpoint.lowercase()) {
-                reqBuilder.header("HTTP-Referer", "https://shikshaguru.app")
-                reqBuilder.header("X-Title", "Shiksha Guru AI")
-            }
-            val req = reqBuilder
-                .post(buildBody(useJson, useImage).toRequestBody("application/json; charset=utf-8".toMediaType()))
-                .build()
-
-            try {
-                okHttpClient.newCall(req).execute().use { resp ->
-                    val raw = resp.body?.string().orEmpty()
-                    if (!resp.isSuccessful) {
-                        val apiMsg = parseProviderErrorMessage(raw)
-                        val ex = CustomApiException(resp.code, "${provider.labelBn} API ($cleanModel, HTTP ${resp.code}): $apiMsg")
-                        if (resp.code == 401 || resp.code == 403) throw ex
-                        if (resp.code == 400 && (useJson || useImage)) {
-                            lastError = ex
-                            return@use
-                        }
-                        throw ex
-                    }
-                    val root = JSONObject(raw)
-                    val choices = root.optJSONArray("choices")
-                    val first = choices?.optJSONObject(0)
-                    val message = first?.optJSONObject("message")
-                    val text = when (val c = message?.opt("content")) {
-                        is String -> c
-                        is JSONArray -> buildString {
-                            for (i in 0 until c.length()) {
-                                append(c.optJSONObject(i)?.optString("text").orEmpty())
-                            }
-                        }
-                        else -> first?.optString("text").orEmpty()
-                    }.trim()
-                    if (text.isNotEmpty()) return@withContext text
-                    lastError = CustomApiException(500, "API থেকে খালি উত্তর এসেছে।")
+        for (modelId in modelsToTry) {
+            for ((useJson, useImage) in attempts) {
+                val reqBuilder = Request.Builder()
+                    .url(endpoint)
+                    .header("Accept", "application/json")
+                    .header("Content-Type", "application/json; charset=utf-8")
+                if (cleanKey.isNotBlank()) {
+                    reqBuilder.header("Authorization", "Bearer $cleanKey")
                 }
-            } catch (e: CustomApiException) {
-                if (e.httpCode == 401 || e.httpCode == 403) throw e
-                lastError = e
-                if (e.httpCode != 400) break
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                lastError = e
-                break
+                if (provider == AiApiProvider.OPENROUTER || "openrouter.ai" in endpoint.lowercase()) {
+                    reqBuilder.header("HTTP-Referer", "https://shikshaguru.app")
+                    reqBuilder.header("X-Title", "Shiksha Guru AI")
+                }
+                val req = reqBuilder
+                    .post(buildBody(modelId, useJson, useImage).toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .build()
+
+                val reqStart = System.currentTimeMillis()
+                try {
+                    activeClient.newCall(req).execute().use { resp ->
+                        val raw = resp.body?.string().orEmpty()
+                        if (!resp.isSuccessful) {
+                            val apiMsg = parseProviderErrorMessage(raw)
+                            val ex = CustomApiException(resp.code, "${provider.labelBn} API ($modelId, HTTP ${resp.code}): $apiMsg")
+                            if (resp.code == 401 || resp.code == 403) throw ex
+                            if (resp.code == 400 && (useJson || useImage)) {
+                                lastError = ex
+                                return@use
+                            }
+                            lastError = ex
+                            if (resp.code == 404 || resp.code == 429 || resp.code >= 500) {
+                                return@use
+                            }
+                            throw ex
+                        }
+                        val root = JSONObject(raw)
+                        val choices = root.optJSONArray("choices")
+                        val first = choices?.optJSONObject(0)
+                        val message = first?.optJSONObject("message")
+                        val text = when (val c = message?.opt("content")) {
+                            is String -> c
+                            is JSONArray -> buildString {
+                                for (i in 0 until c.length()) {
+                                    append(c.optJSONObject(i)?.optString("text").orEmpty())
+                                }
+                            }
+                            else -> first?.optString("text").orEmpty()
+                        }.trim()
+                        if (text.isNotEmpty()) {
+                            val elapsed = (System.currentTimeMillis() - reqStart).coerceAtLeast(1L)
+                            if (clientOverride == null) {
+                                recordModelSuccess(modelId, elapsed, autoFastModel)
+                            }
+                            return@withContext text
+                        }
+                        lastError = CustomApiException(500, "API থেকে খালি উত্তর এসেছে।")
+                    }
+                } catch (e: CustomApiException) {
+                    if (e.httpCode == 401 || e.httpCode == 403) throw e
+                    lastError = e
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    lastError = e
+                }
             }
         }
         throw (lastError ?: CustomApiException(500, "${provider.labelBn} API-তে সংযোগ করা যায়নি।"))
@@ -719,16 +793,20 @@ class StudyAiRepository(
     private suspend fun callCustomAnthropicRest(
         apiKey: String,
         baseUrl: String,
-        modelName: String,
+        candidateModels: List<String>,
+        autoFastModel: Boolean = true,
         systemText: String,
         promptText: String,
         bitmap: Bitmap? = null,
         conversationHistory: List<StudyChatTurn> = emptyList(),
+        clientOverride: OkHttpClient? = null,
     ): String = withContext(Dispatchers.IO) {
         val cleanKey = sanitizeApiKey(apiKey)
         if (cleanKey.isBlank()) throw CustomApiException(400, "Claude API Key খালি রয়েছে।")
         val cleanBase = baseUrl.trim().trimEnd('/').ifBlank { "https://api.anthropic.com/v1" }
         val endpoint = if (cleanBase.endsWith("/messages")) cleanBase else "$cleanBase/messages"
+        val activeClient = clientOverride ?: okHttpClient
+        val modelsToTry = candidateModels.ifEmpty { listOf(AiApiProvider.ANTHROPIC.defaultModel) }
 
         val contentArr = JSONArray().apply {
             if (bitmap != null) {
@@ -764,38 +842,134 @@ class StudyAiRepository(
         } else {
             messagesArr.put(JSONObject().put("role", "user").put("content", contentArr))
         }
-        val payload = JSONObject().apply {
-            put("model", modelName.ifBlank { AiApiProvider.ANTHROPIC.defaultModel })
-            put("max_tokens", 4096)
-            if (systemText.isNotBlank()) put("system", systemText)
-            put("messages", messagesArr)
-        }.toString()
 
-        val req = Request.Builder()
-            .url(endpoint)
-            .header("x-api-key", cleanKey)
-            .header("anthropic-version", "2023-06-01")
-            .header("content-type", "application/json")
-            .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
-            .build()
+        var lastError: Throwable? = null
+        for (modelId in modelsToTry) {
+            val payload = JSONObject().apply {
+                put("model", modelId)
+                put("max_tokens", 4096)
+                if (systemText.isNotBlank()) put("system", systemText)
+                put("messages", messagesArr)
+            }.toString()
 
-        okHttpClient.newCall(req).execute().use { resp ->
-            val raw = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) {
-                val apiMsg = parseProviderErrorMessage(raw)
-                throw CustomApiException(resp.code, "Claude API (HTTP ${resp.code}): $apiMsg")
-            }
-            val arr = JSONObject(raw).optJSONArray("content")
-            val sb = StringBuilder()
-            if (arr != null) {
-                for (i in 0 until arr.length()) {
-                    sb.append(arr.optJSONObject(i)?.optString("text").orEmpty())
+            val req = Request.Builder()
+                .url(endpoint)
+                .header("x-api-key", cleanKey)
+                .header("anthropic-version", "2023-06-01")
+                .header("content-type", "application/json")
+                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+
+            val reqStart = System.currentTimeMillis()
+            try {
+                activeClient.newCall(req).execute().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) {
+                        val apiMsg = parseProviderErrorMessage(raw)
+                        val ex = CustomApiException(resp.code, "Claude API ($modelId, HTTP ${resp.code}): $apiMsg")
+                        if (resp.code == 401 || resp.code == 403) throw ex
+                        lastError = ex
+                        return@use
+                    }
+                    val arr = JSONObject(raw).optJSONArray("content")
+                    val sb = StringBuilder()
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            sb.append(arr.optJSONObject(i)?.optString("text").orEmpty())
+                        }
+                    }
+                    val result = sb.toString().trim()
+                    if (result.isNotBlank()) {
+                        val elapsed = (System.currentTimeMillis() - reqStart).coerceAtLeast(1L)
+                        if (clientOverride == null) {
+                            recordModelSuccess(modelId, elapsed, autoFastModel)
+                        }
+                        return@withContext result
+                    }
+                    lastError = CustomApiException(500, "Claude API থেকে কোনো উত্তর আসেনি।")
                 }
+            } catch (e: CustomApiException) {
+                if (e.httpCode == 401 || e.httpCode == 403) throw e
+                lastError = e
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                lastError = e
             }
-            val result = sb.toString().trim()
-            if (result.isBlank()) throw CustomApiException(500, "Claude API থেকে কোনো উত্তর আসেনি।")
-            result
         }
+        throw (lastError ?: CustomApiException(500, "Claude API-তে সংযোগ করা যায়নি।"))
+    }
+
+    /**
+     * Races candidate models in parallel to auto-detect the fastest responding model
+     * and persists it in ApiKeyPreferences for instant replies across the entire app.
+     */
+    suspend fun detectFastestModel(
+        apiKey: String,
+        modelName: String,
+        provider: AiApiProvider = AiApiProvider.AUTO,
+        baseUrl: String = "",
+    ): Result<Pair<String, Long>> = runCatching {
+        val cleanKey = sanitizeApiKey(apiKey)
+        val cleanUrl = baseUrl.trim().trimEnd('/')
+        val effective = AiApiProvider.resolveEffectiveProvider(provider, cleanKey, cleanUrl)
+        if (cleanKey.isBlank() && (effective != AiApiProvider.CUSTOM_OPENAI || cleanUrl.isBlank())) {
+            throw CustomApiException(400, "প্রথমে একটি API Key (বা Custom URL) লিখুন।")
+        }
+        val candidates = buildList {
+            val userPreferred = normalizeModelForProvider(effective, modelName)
+            add(userPreferred)
+            AiApiProvider.fastCandidateModels(effective).forEach { if (it !in this) add(it) }
+        }.take(4)
+
+        val probeResults = coroutineScope {
+            candidates.map { candidate ->
+                async(Dispatchers.IO) {
+                    val start = System.currentTimeMillis()
+                    runCatching {
+                        val reply = when (effective) {
+                            AiApiProvider.GEMINI -> callCustomGeminiRest(
+                                apiKey = cleanKey,
+                                baseUrl = cleanUrl,
+                                candidateModels = listOf(candidate),
+                                autoFastModel = false,
+                                systemText = "Reply concisely.",
+                                promptText = "OK",
+                                clientOverride = probeHttpClient,
+                            )
+                            AiApiProvider.ANTHROPIC -> callCustomAnthropicRest(
+                                apiKey = cleanKey,
+                                baseUrl = cleanUrl,
+                                candidateModels = listOf(candidate),
+                                autoFastModel = false,
+                                systemText = "Reply concisely.",
+                                promptText = "OK",
+                                clientOverride = probeHttpClient,
+                            )
+                            else -> callCustomOpenAiCompatibleRest(
+                                provider = effective,
+                                apiKey = cleanKey,
+                                baseUrl = cleanUrl,
+                                candidateModels = listOf(candidate),
+                                autoFastModel = false,
+                                systemText = "Reply concisely.",
+                                promptText = "OK",
+                                clientOverride = probeHttpClient,
+                            )
+                        }
+                        if (reply.isBlank()) error("empty")
+                        candidate to (System.currentTimeMillis() - start).coerceAtLeast(1L)
+                    }.getOrNull()
+                }
+            }.awaitAll().filterNotNull()
+        }
+
+        val winner = probeResults.minByOrNull { it.second }
+            ?: throw CustomApiException(503, "কোনো মডেল থেকে দ্রুত সাড়া পাওয়া যায়নি। API Key ও ইন্টারনেট সংযোগ পরীক্ষা করুন।")
+
+        apiKeyPreferences.saveFastestDetectedModel(winner.first, winner.second)
+        _activeModelStatus.value = "⚡ ${winner.first} • ${winner.second}ms"
+        winner
     }
 
     suspend fun testCustomApiConnection(
@@ -803,6 +977,7 @@ class StudyAiRepository(
         modelName: String,
         provider: AiApiProvider = AiApiProvider.AUTO,
         baseUrl: String = "",
+        autoFastModel: Boolean = true,
     ): Result<String> {
         return runCatching {
             val cleanKey = sanitizeApiKey(apiKey)
@@ -810,6 +985,10 @@ class StudyAiRepository(
             val effective = AiApiProvider.resolveEffectiveProvider(provider, cleanKey, cleanUrl)
             if (cleanKey.isBlank() && (effective != AiApiProvider.CUSTOM_OPENAI || cleanUrl.isBlank())) {
                 throw CustomApiException(400, "দয়া করে প্রথমে যেকোনো একটি API Key (বা Custom URL) লিখুন।")
+            }
+            if (autoFastModel && effective != AiApiProvider.CUSTOM_OPENAI) {
+                val winner = detectFastestModel(cleanKey, modelName, provider, cleanUrl).getOrThrow()
+                return@runCatching "সংযোগ সফল! দ্রুততম মডেল শনাক্ত: ${winner.first} (${effective.labelBn} • ${winner.second}ms)"
             }
             val cleanModel = normalizeModelForProvider(effective, modelName)
             val start = System.currentTimeMillis()
@@ -819,6 +998,7 @@ class StudyAiRepository(
                     apiKey = cleanKey,
                     baseUrl = cleanUrl,
                     modelName = cleanModel,
+                    autoFastModel = false,
                 ),
                 systemText = "You are a helpful assistant.",
                 promptText = "Reply only with: সংযোগ সফল",

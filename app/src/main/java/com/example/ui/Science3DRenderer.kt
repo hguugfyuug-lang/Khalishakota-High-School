@@ -423,33 +423,75 @@ private fun DrawScope.drawAtmosphereStage(
                 val q2 = project(v, 0.90f, 1.02f)
                 drawLine(gridAccent, Offset(q1.sx, q1.sy), Offset(q2.sx, q2.sy), strokeWidth = 1.1f)
             }
-            var prev: Offset? = null
-            for (step in 0..40) {
-                val ang = (step / 40f) * (2f * PI.toFloat())
-                val pt = project(0.95f * cos(ang), 0.90f, 0.95f * sin(ang))
-                val cur = Offset(pt.sx, pt.sy)
-                prev?.let { drawLine(gridAccent.copy(alpha = 0.40f), it, cur, strokeWidth = 1.5f) }
-                prev = cur
+            var prevOuter: Offset? = null
+            var prevInner: Offset? = null
+            var prevMid: Offset? = null
+            for (step in 0..48) {
+                val ang = (step / 48f) * (2f * PI.toFloat())
+                val ca = cos(ang)
+                val sa = sin(ang)
+                val outerPt = project(0.96f * ca, 0.90f, 0.96f * sa)
+                val midPt = project(0.76f * ca, 0.90f, 0.76f * sa)
+                val innerPt = project(0.48f * ca, 0.90f, 0.48f * sa)
+                val curO = Offset(outerPt.sx, outerPt.sy)
+                val curM = Offset(midPt.sx, midPt.sy)
+                val curI = Offset(innerPt.sx, innerPt.sy)
+                prevOuter?.let { drawLine(gridAccent.copy(alpha = 0.56f), it, curO, strokeWidth = 2.2f) }
+                prevMid?.let { drawLine(gridAccent.copy(alpha = 0.34f), it, curM, strokeWidth = 1.4f) }
+                prevInner?.let { drawLine(gridAccent.copy(alpha = 0.28f), it, curI, strokeWidth = 1.2f) }
+                prevOuter = curO
+                prevMid = curM
+                prevInner = curI
             }
+            // Subtle studio spotlight cone glow from top-left
+            val floorCenter = project(0f, 0.90f, 0f)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(gridAccent.copy(alpha = 0.30f), Color.Transparent),
+                    center = Offset(floorCenter.sx, floorCenter.sy),
+                    radius = size.minDimension * 0.44f,
+                ),
+                radius = size.minDimension * 0.44f,
+                center = Offset(floorCenter.sx, floorCenter.sy),
+            )
         }
     }
 }
 
 private fun DrawScope.drawOvalShadow(center: Offset, rx: Float, ry: Float) {
-    val path = Path()
-    for (i in 0..32) {
-        val ang = (i / 32f) * 2f * PI.toFloat()
-        val x = center.x + rx * cos(ang)
-        val y = center.y + ry * sin(ang)
-        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    val outerPath = Path()
+    val corePath = Path()
+    for (i in 0..36) {
+        val ang = (i / 36f) * 2f * PI.toFloat()
+        val ox = center.x + rx * cos(ang)
+        val oy = center.y + ry * sin(ang)
+        val cx = center.x + rx * 0.58f * cos(ang)
+        val cy = center.y + ry * 0.52f * sin(ang)
+        if (i == 0) {
+            outerPath.moveTo(ox, oy)
+            corePath.moveTo(cx, cy)
+        } else {
+            outerPath.lineTo(ox, oy)
+            corePath.lineTo(cx, cy)
+        }
     }
-    path.close()
+    outerPath.close()
+    corePath.close()
     drawPath(
-        path = path,
+        path = outerPath,
         brush = Brush.radialGradient(
-            colors = listOf(Color(0x66000000), Color(0x22000000), Color.Transparent),
+            colors = listOf(Color(0x55000000), Color(0x22000000), Color.Transparent),
             center = center,
             radius = rx,
+        ),
+    )
+    // Tight contact ambient occlusion shadow directly beneath the specimen
+    drawPath(
+        path = corePath,
+        brush = Brush.radialGradient(
+            colors = listOf(Color(0x88000000), Color(0x33000000), Color.Transparent),
+            center = center,
+            radius = rx * 0.58f,
         ),
     )
 }
@@ -637,33 +679,48 @@ private fun DrawScope.drawHeartMyocardiumShell(
             path = heartPath,
             brush = Brush.radialGradient(
                 colors = listOf(
-                    Color(0x66D32F2F),
-                    Color(0x48880E4F),
-                    Color(0x284A0A1B),
+                    Color(0x88C62828),
+                    Color(0x667B1126),
+                    Color(0x40380714),
                 ),
-                center = Offset(centerGlow.sx - 20f, centerGlow.sy - 20f),
-                radius = size.minDimension * 0.42f,
+                center = Offset(centerGlow.sx - 24f, centerGlow.sy - 24f),
+                radius = size.minDimension * 0.44f,
             ),
         )
+        // Subtle oblique myocardial muscle fiber striations
+        clipPath(heartPath) {
+            for (s in -3..4) {
+                val pA = project(-0.62f, -0.18f + s * 0.14f, -0.17f * pulse)
+                val pB = project(0.60f, 0.16f + s * 0.14f, -0.17f * pulse)
+                drawLine(
+                    color = Color(0x26FFAB91),
+                    start = Offset(pA.sx, pA.sy),
+                    end = Offset(pB.sx, pB.sy),
+                    strokeWidth = 2.6f,
+                    cap = StrokeCap.Round,
+                )
+            }
+        }
         drawPath(
             path = heartPath,
-            color = Color(0x88FF8A80),
-            style = Stroke(width = 3.2f),
+            color = Color(0x99FF8A80),
+            style = Stroke(width = 3.6f),
         )
     } else if (!xRayMode) {
-        // Subtle front pericardial highlight + branching epicardial coronary vessels
+        // Soft epicardial specular rim & branching coronary vessels with vein contrast
         drawPath(
             path = heartPath,
-            color = Color(0x44FF5252),
-            style = Stroke(width = 2.4f),
+            color = Color(0x4DFF8A80),
+            style = Stroke(width = 2.2f),
         )
 
-        // Left Anterior Descending (LAD) coronary artery & branching capillaries over myocardium
         val cRoot = project(0.04f, -0.20f, 0.30f * pulse)
         val cMid = project(0.08f, 0.18f, 0.36f * pulse)
         val cApex = project(0.24f, 0.56f, 0.24f * pulse)
-        val cBranchL = project(-0.18f, 0.24f, 0.32f * pulse)
+        val cBranchL = project(-0.20f, 0.24f, 0.32f * pulse)
+        val cBranchL2 = project(-0.30f, 0.42f, 0.22f * pulse)
         val cBranchR = project(0.36f, 0.22f, 0.26f * pulse)
+        val cBranchR2 = project(0.42f, 0.40f, 0.18f * pulse)
 
         val coronaryPath = Path().apply {
             moveTo(cRoot.sx, cRoot.sy)
@@ -672,16 +729,27 @@ private fun DrawScope.drawHeartMyocardiumShell(
         val branch1 = Path().apply {
             moveTo(cMid.sx, cMid.sy)
             quadraticTo((cMid.sx + cBranchL.sx) * 0.5f, cMid.sy + 14f, cBranchL.sx, cBranchL.sy)
+            quadraticTo(cBranchL.sx - 6f, cBranchL.sy + 14f, cBranchL2.sx, cBranchL2.sy)
         }
         val branch2 = Path().apply {
             moveTo(cMid.sx, cMid.sy)
             quadraticTo((cMid.sx + cBranchR.sx) * 0.5f, cMid.sy - 8f, cBranchR.sx, cBranchR.sy)
+            quadraticTo(cBranchR.sx + 4f, cBranchR.sy + 12f, cBranchR2.sx, cBranchR2.sy)
         }
 
-        val vesselAlpha = (0.48f + 0.18f * sin(animTime * 4f)).coerceIn(0.35f, 0.72f)
-        drawPath(coronaryPath, color = Color(0xFFFF1744).copy(alpha = vesselAlpha), style = Stroke(width = 4.2f, cap = StrokeCap.Round))
-        drawPath(branch1, color = Color(0xFF2979FF).copy(alpha = vesselAlpha * 0.85f), style = Stroke(width = 3.0f, cap = StrokeCap.Round))
-        drawPath(branch2, color = Color(0xFFFF5252).copy(alpha = vesselAlpha * 0.9f), style = Stroke(width = 3.2f, cap = StrokeCap.Round))
+        val vesselAlpha = (0.52f + 0.20f * sin(animTime * 4f)).coerceIn(0.38f, 0.78f)
+        // Dark contact edge under coronary arteries for raised 3D vessel feel
+        drawPath(coronaryPath, color = Color(0x55200208), style = Stroke(width = 6.8f, cap = StrokeCap.Round))
+        drawPath(coronaryPath, color = Color(0xFFFF1744).copy(alpha = vesselAlpha), style = Stroke(width = 4.4f, cap = StrokeCap.Round))
+        drawPath(coronaryPath, color = Color.White.copy(alpha = vesselAlpha * 0.45f), style = Stroke(width = 1.4f, cap = StrokeCap.Round))
+
+        drawPath(branch1, color = Color(0x440D1B2A), style = Stroke(width = 5.0f, cap = StrokeCap.Round))
+        drawPath(branch1, color = Color(0xFF2979FF).copy(alpha = vesselAlpha * 0.88f), style = Stroke(width = 3.2f, cap = StrokeCap.Round))
+        drawPath(branch1, color = Color.White.copy(alpha = vesselAlpha * 0.32f), style = Stroke(width = 1.0f, cap = StrokeCap.Round))
+
+        drawPath(branch2, color = Color(0x55200208), style = Stroke(width = 5.0f, cap = StrokeCap.Round))
+        drawPath(branch2, color = Color(0xFFFF5252).copy(alpha = vesselAlpha * 0.92f), style = Stroke(width = 3.2f, cap = StrokeCap.Round))
+        drawPath(branch2, color = Color.White.copy(alpha = vesselAlpha * 0.35f), style = Stroke(width = 1.0f, cap = StrokeCap.Round))
     }
 }
 
@@ -711,33 +779,55 @@ private fun DrawScope.drawDnaDoubleHelixPass(
         val pa = project(ax, y, az)
         val pb = project(bx, y, bz)
 
-        // Base-pair rung every 3 steps
+        // Base-pair rung every 3 steps with realistic hydrogen-bond dots (2 for A-T, 3 for G-C)
         if (i % 3 == 0) {
             val midZ = (pa.sz + pb.sz) * 0.5f
             if ((midZ >= 0f) == frontPass) {
+                val depthAlpha = (0.58f + (midZ + 0.5f) * 0.40f).coerceIn(0.45f, 0.98f)
                 val midX = (pa.sx + pb.sx) * 0.5f
                 val midY = (pa.sy + pb.sy) * 0.5f
                 val isGC = (i / 3) % 2 == 0
                 val leftCol = if (isGC) Color(0xFFE91E63) else Color(0xFFFFB300)
                 val rightCol = if (isGC) Color(0xFF00E676) else Color(0xFF40C4FF)
-                drawLine(leftCol.copy(alpha = 0.85f), Offset(pa.sx, pa.sy), Offset(midX, midY), strokeWidth = 5.5f, cap = StrokeCap.Round)
-                drawLine(rightCol.copy(alpha = 0.85f), Offset(midX, midY), Offset(pb.sx, pb.sy), strokeWidth = 5.5f, cap = StrokeCap.Round)
-                drawCircle(Color.White, radius = 3.2f, center = Offset(midX, midY))
+                val dx = pb.sx - pa.sx
+                val dy = pb.sy - pa.sy
+                val p1 = Offset(pa.sx + dx * 0.42f, pa.sy + dy * 0.42f)
+                val p2 = Offset(pa.sx + dx * 0.58f, pa.sy + dy * 0.58f)
+                drawLine(leftCol.copy(alpha = depthAlpha), Offset(pa.sx, pa.sy), p1, strokeWidth = 6.0f, cap = StrokeCap.Round)
+                drawLine(rightCol.copy(alpha = depthAlpha), p2, Offset(pb.sx, pb.sy), strokeWidth = 6.0f, cap = StrokeCap.Round)
+                // Glossy top specular line on rung
+                drawLine(Color.White.copy(alpha = depthAlpha * 0.35f), Offset(pa.sx, pa.sy - 1.5f), Offset(pb.sx, pb.sy - 1.5f), strokeWidth = 1.2f, cap = StrokeCap.Round)
+                // Hydrogen bond dots (3 for G-C, 2 for A-T)
+                val len = hypot(dx, dy).coerceAtLeast(1f)
+                val nx = -dy / len
+                val ny = dx / len
+                val offsets = if (isGC) listOf(-4.5f, 0f, 4.5f) else listOf(-3.2f, 3.2f)
+                offsets.forEach { off ->
+                    drawCircle(
+                        color = Color.White.copy(alpha = depthAlpha * 0.92f),
+                        radius = 2.0f,
+                        center = Offset(midX + nx * off, midY + ny * off),
+                    )
+                }
             }
         }
 
         prevA?.let { p ->
             val midZ = (p.sz + pa.sz) * 0.5f
             if ((midZ >= 0f) == frontPass) {
-                drawLine(Color(0x5500E5FF), Offset(p.sx, p.sy), Offset(pa.sx, pa.sy), strokeWidth = 11f, cap = StrokeCap.Round)
-                drawLine(Color(0xFF00ACC1), Offset(p.sx, p.sy), Offset(pa.sx, pa.sy), strokeWidth = 6f, cap = StrokeCap.Round)
+                val depthShade = (0.62f + (midZ + 0.5f) * 0.38f).coerceIn(0.45f, 1f)
+                drawLine(Color(0x4400E5FF), Offset(p.sx, p.sy), Offset(pa.sx, pa.sy), strokeWidth = 13.5f, cap = StrokeCap.Round)
+                drawLine(Color(0xFF00ACC1).copy(alpha = depthShade), Offset(p.sx, p.sy), Offset(pa.sx, pa.sy), strokeWidth = 7.4f, cap = StrokeCap.Round)
+                drawLine(Color.White.copy(alpha = 0.65f * depthShade), Offset(p.sx - 1.4f, p.sy - 1.4f), Offset(pa.sx - 1.4f, pa.sy - 1.4f), strokeWidth = 1.8f, cap = StrokeCap.Round)
             }
         }
         prevB?.let { p ->
             val midZ = (p.sz + pb.sz) * 0.5f
             if ((midZ >= 0f) == frontPass) {
-                drawLine(Color(0x55B388FF), Offset(p.sx, p.sy), Offset(pb.sx, pb.sy), strokeWidth = 11f, cap = StrokeCap.Round)
-                drawLine(Color(0xFF7E57C2), Offset(p.sx, p.sy), Offset(pb.sx, pb.sy), strokeWidth = 6f, cap = StrokeCap.Round)
+                val depthShade = (0.62f + (midZ + 0.5f) * 0.38f).coerceIn(0.45f, 1f)
+                drawLine(Color(0x44B388FF), Offset(p.sx, p.sy), Offset(pb.sx, pb.sy), strokeWidth = 13.5f, cap = StrokeCap.Round)
+                drawLine(Color(0xFF7E57C2).copy(alpha = depthShade), Offset(p.sx, p.sy), Offset(pb.sx, pb.sy), strokeWidth = 7.4f, cap = StrokeCap.Round)
+                drawLine(Color.White.copy(alpha = 0.62f * depthShade), Offset(p.sx - 1.4f, p.sy - 1.4f), Offset(pb.sx - 1.4f, pb.sy - 1.4f), strokeWidth = 1.8f, cap = StrokeCap.Round)
             }
         }
         prevA = pa
@@ -906,7 +996,15 @@ private fun DrawScope.drawRealistic3DPart(
     project: (Float, Float, Float) -> ProjectedVec3,
 ) {
     val center = Offset(proj.sx, proj.sy)
-    val bodyColor = Color(proj.part.colorArgb)
+    val rawColor = Color(proj.part.colorArgb)
+    // Atmospheric depth perspective: distant parts slightly darken so foreground pops clearly
+    val depthShade = (0.80f + ((proj.sz + 1.0f) * 0.14f)).coerceIn(0.68f, 1.08f)
+    val bodyColor = Color(
+        red = (rawColor.red * depthShade).coerceIn(0f, 1f),
+        green = (rawColor.green * depthShade).coerceIn(0f, 1f),
+        blue = (rawColor.blue * depthShade).coerceIn(0f, 1f),
+        alpha = rawColor.alpha,
+    )
     val alphaFactor = if (xRayMode) 0.55f else 1f
     val sxFactor = proj.part.scaleX.coerceIn(0.45f, 2.2f)
     val syFactor = proj.part.scaleY.coerceIn(0.45f, 2.2f)
@@ -1016,7 +1114,27 @@ private fun DrawScope.drawRealistic3DPart(
                     strokeWidth = proj.sr * 0.12f,
                     cap = StrokeCap.Round,
                 )
+                // Soft crescent day/night terminator shadow on far side
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color.Transparent, Color(0x55040B1A), Color(0xBB02060E)),
+                        center = Offset(center.x - proj.sr * 0.42f, center.y - proj.sr * 0.34f),
+                        radius = proj.sr * 1.48f,
+                    ),
+                    radius = proj.sr,
+                    center = center,
+                )
             }
+            // Curved atmospheric scattering rim
+            drawArc(
+                color = Color(0x884FC3F7),
+                startAngle = 155f,
+                sweepAngle = 135f,
+                useCenter = false,
+                topLeft = Offset(center.x - proj.sr * 1.03f, center.y - proj.sr * 1.03f),
+                size = Size(proj.sr * 2.06f, proj.sr * 2.06f),
+                style = Stroke(width = (proj.sr * 0.10f).coerceIn(2f, 5f), cap = StrokeCap.Round),
+            )
 
             val moonAng = animTime * 2.4f
             val moonPos = center + Offset(cos(moonAng) * proj.sr * 1.65f, sin(moonAng) * proj.sr * 0.72f)
@@ -1024,16 +1142,27 @@ private fun DrawScope.drawRealistic3DPart(
         }
 
         Science3DShape.PLANET_RINGED -> {
-            drawArcRing(center, proj.sr * 2.05f, proj.sr * 0.58f, -18f, isBackHalf = true)
+            drawArcRing(center, proj.sr * 2.15f, proj.sr * 0.60f, -18f, isBackHalf = true)
             drawGlossySphere(center, proj.sr, bodyColor, alpha = alphaFactor)
             val clipCircle = Path().apply {
                 addOval(Rect(center.x - proj.sr, center.y - proj.sr, center.x + proj.sr, center.y + proj.sr))
             }
             clipPath(clipCircle) {
-                drawLine(Color(0x44FFF8E1), center - Offset(proj.sr, proj.sr * 0.25f), center + Offset(proj.sr, -proj.sr * 0.25f), strokeWidth = proj.sr * 0.22f)
-                drawLine(Color(0x338D6E63), center - Offset(proj.sr, -proj.sr * 0.18f), center + Offset(proj.sr, proj.sr * 0.18f), strokeWidth = proj.sr * 0.18f)
+                drawLine(Color(0x55FFF8E1), center - Offset(proj.sr, proj.sr * 0.28f), center + Offset(proj.sr, -proj.sr * 0.28f), strokeWidth = proj.sr * 0.22f)
+                drawLine(Color(0x44A1887F), center - Offset(proj.sr, -proj.sr * 0.04f), center + Offset(proj.sr, proj.sr * 0.04f), strokeWidth = proj.sr * 0.16f)
+                drawLine(Color(0x3D6D4C41), center - Offset(proj.sr, -proj.sr * 0.24f), center + Offset(proj.sr, proj.sr * 0.24f), strokeWidth = proj.sr * 0.14f)
+                // Soft terminator shadow
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color.Transparent, Color(0x440B0704), Color(0xAA040302)),
+                        center = Offset(center.x - proj.sr * 0.40f, center.y - proj.sr * 0.35f),
+                        radius = proj.sr * 1.45f,
+                    ),
+                    radius = proj.sr,
+                    center = center,
+                )
             }
-            drawArcRing(center, proj.sr * 2.05f, proj.sr * 0.58f, -18f, isBackHalf = false)
+            drawArcRing(center, proj.sr * 2.15f, proj.sr * 0.60f, -18f, isBackHalf = false)
         }
 
         Science3DShape.GLASS_PRISM -> {
@@ -1151,27 +1280,44 @@ private fun DrawScope.drawRealistic3DPart(
 
         Science3DShape.LUNGS_PAIR -> {
             val breathe = 1f + 0.055f * sin(animTime * 2.3f)
-            val lobeW = proj.sr * 0.85f * breathe
-            val lobeH = proj.sr * 1.35f * breathe
-            drawLine(
-                Color(0xFF90CAF9),
-                center - Offset(0f, lobeH * 0.8f),
-                center - Offset(0f, lobeH * 0.15f),
-                strokeWidth = 6.5f,
-                cap = StrokeCap.Round,
-            )
+            val lobeW = proj.sr * 0.88f * breathe
+            val lobeH = proj.sr * 1.38f * breathe
+            // Trachea tube + cartilage C-rings
+            val tracheaTop = center - Offset(0f, lobeH * 0.84f)
+            val tracheaBot = center - Offset(0f, lobeH * 0.14f)
+            drawLine(Color(0xFF90CAF9), tracheaTop, tracheaBot, strokeWidth = 8.5f, cap = StrokeCap.Round)
+            for (r in 0..4) {
+                val ry = tracheaTop.y + (tracheaBot.y - tracheaTop.y) * (r / 4f)
+                drawLine(Color(0xFFE3F2FD), Offset(center.x - 5.5f, ry), Offset(center.x + 5.5f, ry), strokeWidth = 1.6f, cap = StrokeCap.Round)
+            }
             listOf(-1f, 1f).forEach { dir ->
-                val lc = center + Offset(dir * lobeW * 0.68f, 0f)
+                val lc = center + Offset(dir * lobeW * 0.68f, 0.02f * lobeH)
+                val topL = Offset(lc.x - lobeW * 0.5f, lc.y - lobeH * 0.5f)
                 drawRoundRect(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFFFFCDD2), bodyColor, bodyColor.copy(red = bodyColor.red * 0.5f)),
+                        colors = listOf(Color(0xFFFFCDD2), bodyColor, bodyColor.copy(red = bodyColor.red * 0.44f, green = bodyColor.green * 0.44f, blue = bodyColor.blue * 0.44f)),
                         center = lc - Offset(lobeW * 0.2f, lobeH * 0.25f),
                         radius = lobeH,
                     ),
-                    topLeft = Offset(lc.x - lobeW * 0.5f, lc.y - lobeH * 0.5f),
+                    topLeft = topL,
                     size = Size(lobeW, lobeH),
                     cornerRadius = CornerRadius(lobeW * 0.48f, lobeW * 0.48f),
                 )
+                // Glossy pleura highlight rim
+                drawRoundRect(
+                    color = Color.White.copy(alpha = 0.28f * alphaFactor),
+                    topLeft = topL,
+                    size = Size(lobeW, lobeH),
+                    cornerRadius = CornerRadius(lobeW * 0.48f, lobeW * 0.48f),
+                    style = Stroke(width = 1.6f),
+                )
+                // Bronchi branching tree inside each lobe
+                val branchStart = Offset(center.x, tracheaBot.y)
+                val bMid = Offset(lc.x - dir * lobeW * 0.08f, lc.y - lobeH * 0.04f)
+                drawLine(Color(0x99E3F2FD), branchStart, bMid, strokeWidth = 3.2f, cap = StrokeCap.Round)
+                drawLine(Color(0x77E3F2FD), bMid, Offset(lc.x + dir * lobeW * 0.20f, lc.y - lobeH * 0.22f), strokeWidth = 1.8f, cap = StrokeCap.Round)
+                drawLine(Color(0x77E3F2FD), bMid, Offset(lc.x + dir * lobeW * 0.22f, lc.y + lobeH * 0.14f), strokeWidth = 1.8f, cap = StrokeCap.Round)
+                drawLine(Color(0x66E3F2FD), bMid, Offset(lc.x - dir * lobeW * 0.12f, lc.y + lobeH * 0.28f), strokeWidth = 1.5f, cap = StrokeCap.Round)
             }
         }
 
@@ -1241,9 +1387,9 @@ private fun DrawScope.drawRealistic3DPart(
                     topLeft = tl,
                     size = Size(w, h),
                 )
-                // Muscular trabeculae / myocardial fiber striations
+                // Muscular trabeculae / myocardial fiber striations + specular valve ring accent
                 drawArc(
-                    color = Color.White.copy(alpha = 0.30f * alphaFactor),
+                    color = Color.White.copy(alpha = 0.34f * alphaFactor),
                     startAngle = 195f,
                     sweepAngle = 115f,
                     useCenter = false,
@@ -1251,11 +1397,29 @@ private fun DrawScope.drawRealistic3DPart(
                     size = Size(w * 0.76f, h * 0.76f),
                     style = Stroke(width = 2.6f, cap = StrokeCap.Round),
                 )
+                drawArc(
+                    color = bodyColor.copy(red = bodyColor.red * 0.25f, green = bodyColor.green * 0.25f, blue = bodyColor.blue * 0.25f, alpha = 0.48f * alphaFactor),
+                    startAngle = 25f,
+                    sweepAngle = 120f,
+                    useCenter = false,
+                    topLeft = Offset(tl.x + w * 0.16f, tl.y + h * 0.18f),
+                    size = Size(w * 0.68f, h * 0.66f),
+                    style = Stroke(width = 2.2f, cap = StrokeCap.Round),
+                )
+                // Glossy valve ring hint on upper chamber rim
+                if (proj.part.id.contains("valve") || proj.part.id in listOf("ra", "la", "rv", "lv")) {
+                    drawOval(
+                        color = Color(0x55FFF59D),
+                        topLeft = Offset(center.x - w * 0.22f, tl.y + h * 0.08f),
+                        size = Size(w * 0.44f, (h * 0.14f).coerceAtLeast(5f)),
+                        style = Stroke(width = 1.6f),
+                    )
+                }
                 drawOval(
-                    color = Color.White.copy(alpha = 0.25f * alphaFactor),
+                    color = Color.White.copy(alpha = 0.28f * alphaFactor),
                     topLeft = tl,
                     size = Size(w, h),
-                    style = Stroke(width = 1.6f),
+                    style = Stroke(width = 1.8f),
                 )
             }
         }
@@ -1332,14 +1496,27 @@ private fun DrawScope.drawRealistic3DPart(
                     cubicTo(center.x - w * 0.08f, tl.y + h * 0.16f, center.x + w * 0.08f, center.y + h * 0.04f, tl.x + w * 0.80f, center.y - h * 0.12f)
                     moveTo(tl.x + w * 0.24f, center.y + h * 0.14f)
                     cubicTo(center.x - w * 0.05f, center.y - h * 0.02f, center.x + w * 0.12f, center.y + h * 0.34f, tl.x + w * 0.76f, center.y + h * 0.16f)
+                    moveTo(tl.x + w * 0.32f, tl.y + h * 0.24f)
+                    cubicTo(center.x, tl.y + h * 0.34f, center.x + w * 0.16f, tl.y + h * 0.18f, tl.x + w * 0.68f, tl.y + h * 0.28f)
                 }
-                drawPath(folds, color = sulciColor, style = Stroke(width = 3.2f, cap = StrokeCap.Round))
+                // Dual-tone sulci shadow + raised gyri highlight ridge
+                drawPath(folds, color = sulciColor, style = Stroke(width = 3.8f, cap = StrokeCap.Round))
+                drawPath(
+                    Path().apply {
+                        moveTo(tl.x + w * 0.20f, center.y - h * 0.21f)
+                        cubicTo(center.x - w * 0.08f, tl.y + h * 0.13f, center.x + w * 0.08f, center.y + h * 0.01f, tl.x + w * 0.80f, center.y - h * 0.15f)
+                        moveTo(tl.x + w * 0.24f, center.y + h * 0.11f)
+                        cubicTo(center.x - w * 0.05f, center.y - h * 0.05f, center.x + w * 0.12f, center.y + h * 0.31f, tl.x + w * 0.76f, center.y + h * 0.13f)
+                    },
+                    color = Color.White.copy(alpha = 0.26f * alphaFactor),
+                    style = Stroke(width = 1.6f, cap = StrokeCap.Round),
+                )
                 drawOval(color = Color.White.copy(alpha = 0.35f * alphaFactor), topLeft = tl, size = Size(w, h), style = Stroke(width = 1.6f))
             }
         }
 
         Science3DShape.KIDNEY_BEAN -> {
-            // Authentic bean-shaped kidney showing outer cortex, indented hilum, and inner medulla
+            // Authentic bean-shaped kidney showing fibrous capsule, renal cortex, hilum pelvis, and striated pyramids
             val w = proj.sr * 1.65f * sxFactor
             val h = proj.sr * 2.15f * syFactor
             rotate(degrees = rotDeg, pivot = center) {
@@ -1362,73 +1539,161 @@ private fun DrawScope.drawRealistic3DPart(
                         radius = h,
                     ),
                 )
-                drawPath(beanPath, color = Color.White.copy(alpha = 0.45f * alphaFactor), style = Stroke(width = 2.0f))
-                // Inner medulla pyramids
+                // Fibrous outer capsule border
+                drawPath(beanPath, color = Color(0xAAFFCDD2), style = Stroke(width = 2.6f))
+                // Renal pelvis funnel at hilum recess
+                drawOval(
+                    color = Color(0xCCFFE082),
+                    topLeft = Offset(center.x - w * 0.04f, center.y - h * 0.11f),
+                    size = Size(w * 0.24f, h * 0.22f),
+                )
+                // Inner medulla striated pyramids
                 for (p in -1..1) {
+                    val pyCenter = Offset(center.x - w * 0.16f, center.y + p * h * 0.22f)
                     drawCircle(
-                        color = Color(0x885D101D),
+                        color = Color(0x995D101D),
                         radius = w * 0.13f,
-                        center = Offset(center.x - w * 0.14f, center.y + p * h * 0.22f),
+                        center = pyCenter,
+                    )
+                    drawLine(
+                        color = Color(0x66FF8A80),
+                        start = pyCenter - Offset(w * 0.08f, 0f),
+                        end = pyCenter + Offset(w * 0.06f, 0f),
+                        strokeWidth = 1.4f,
                     )
                 }
             }
         }
 
         Science3DShape.EYE_GLOBE -> {
-            // 3D eyeball anterior dome + colorful iris + dark pupil + specular cornea reflection
+            // 3D eyeball anterior dome + limbal ring + striated iris + dark pupil + specular cornea reflection
             val r = proj.sr * max(sxFactor, syFactor)
             drawGlossySphere(center, r, Color(0xFFECEFF1), alpha = alphaFactor)
+            // Outer dark limbal ring
+            drawCircle(Color(0x881A237E), radius = r * 0.59f, center = center)
             // Iris disc
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(bodyColor, bodyColor.copy(red = bodyColor.red * 0.45f, green = bodyColor.green * 0.45f, blue = bodyColor.blue * 0.45f)),
+                    colors = listOf(Color.White.copy(alpha = 0.25f), bodyColor, bodyColor.copy(red = bodyColor.red * 0.42f, green = bodyColor.green * 0.42f, blue = bodyColor.blue * 0.42f)),
                     center = center,
-                    radius = r * 0.56f,
+                    radius = r * 0.55f,
                 ),
-                radius = r * 0.56f,
+                radius = r * 0.55f,
                 center = center,
             )
-            // Iris radial fibers
-            for (k in 0 until 12) {
-                val a = k * (PI.toFloat() / 6f)
+            // Iris radial stroma fibers
+            for (k in 0 until 18) {
+                val a = k * (PI.toFloat() / 9f)
                 drawLine(
-                    color = Color.White.copy(alpha = 0.32f),
+                    color = Color.White.copy(alpha = if (k % 2 == 0) 0.36f else 0.18f),
                     start = center + Offset(cos(a), sin(a)) * (r * 0.26f),
                     end = center + Offset(cos(a), sin(a)) * (r * 0.52f),
-                    strokeWidth = 1.4f,
+                    strokeWidth = 1.3f,
                 )
             }
             // Dark pupil
-            drawCircle(Color(0xFF0A0D12), radius = r * 0.27f, center = center)
-            // Corneal specular glint
-            drawCircle(Color.White.copy(alpha = 0.90f), radius = r * 0.12f, center = center - Offset(r * 0.18f, r * 0.18f))
-            drawCircle(Color.White.copy(alpha = 0.55f), radius = r * 0.06f, center = center + Offset(r * 0.16f, r * 0.18f))
+            drawCircle(Color(0xFF070A0F), radius = r * 0.27f, center = center)
+            // Corneal dome highlight arc + dual specular glints
+            drawArc(
+                color = Color.White.copy(alpha = 0.42f),
+                startAngle = 205f,
+                sweepAngle = 78f,
+                useCenter = false,
+                topLeft = Offset(center.x - r * 0.90f, center.y - r * 0.90f),
+                size = Size(r * 1.80f, r * 1.80f),
+                style = Stroke(width = (r * 0.09f).coerceIn(1.8f, 4.5f), cap = StrokeCap.Round),
+            )
+            drawCircle(Color.White.copy(alpha = 0.92f), radius = r * 0.12f, center = center - Offset(r * 0.18f, r * 0.18f))
+            drawCircle(Color.White.copy(alpha = 0.58f), radius = r * 0.06f, center = center + Offset(r * 0.16f, r * 0.18f))
         }
 
         Science3DShape.CONE_PYRAMID -> {
-            // 3D shaded cone (volcano / funnel / pyramid)
+            // 3D shaded cone with special volcano strata, molten lava crater & smoke plume
+            val isVolcano = sceneId.contains("volcano") ||
+                proj.part.id.contains("volcano") ||
+                proj.part.id.contains("crater") ||
+                proj.part.id.contains("lava")
             val w = proj.sr * 2.1f * sxFactor
             val h = proj.sr * 2.1f * syFactor
             rotate(degrees = rotDeg, pivot = center) {
                 val conePath = Path().apply {
-                    moveTo(center.x, center.y - h * 0.52f)
-                    lineTo(center.x + w * 0.5f, center.y + h * 0.42f)
-                    quadraticTo(center.x, center.y + h * 0.62f, center.x - w * 0.5f, center.y + h * 0.42f)
+                    if (isVolcano) {
+                        moveTo(center.x - w * 0.18f, center.y - h * 0.48f)
+                        lineTo(center.x + w * 0.18f, center.y - h * 0.48f)
+                    } else {
+                        moveTo(center.x, center.y - h * 0.52f)
+                    }
+                    lineTo(center.x + w * 0.52f, center.y + h * 0.42f)
+                    quadraticTo(center.x, center.y + h * 0.62f, center.x - w * 0.52f, center.y + h * 0.42f)
                     close()
                 }
                 drawPath(
                     path = conePath,
                     brush = Brush.horizontalGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.65f * alphaFactor),
+                            Color.White.copy(alpha = 0.55f * alphaFactor),
                             bodyColor.copy(alpha = alphaFactor),
-                            bodyColor.copy(red = bodyColor.red * 0.34f, green = bodyColor.green * 0.34f, blue = bodyColor.blue * 0.34f, alpha = alphaFactor),
+                            bodyColor.copy(red = bodyColor.red * 0.30f, green = bodyColor.green * 0.30f, blue = bodyColor.blue * 0.30f, alpha = alphaFactor),
                         ),
-                        startX = center.x - w * 0.5f,
-                        endX = center.x + w * 0.5f,
+                        startX = center.x - w * 0.52f,
+                        endX = center.x + w * 0.52f,
                     ),
                 )
-                drawPath(conePath, color = Color.White.copy(alpha = 0.40f * alphaFactor), style = Stroke(width = 1.8f))
+                if (isVolcano) {
+                    clipPath(conePath) {
+                        // Sedimentary volcanic rock strata bands
+                        for (b in 1..3) {
+                            val by = center.y - h * 0.25f + b * h * 0.20f
+                            drawLine(
+                                color = Color(0x441B100A),
+                                start = Offset(center.x - w * 0.55f, by),
+                                end = Offset(center.x + w * 0.55f, by + h * 0.05f),
+                                strokeWidth = h * 0.055f,
+                            )
+                        }
+                        // Glowing molten magma streaks down slope
+                        val lavaPulse = (0.72f + 0.28f * sin(animTime * 4.5f)).coerceIn(0.55f, 1f)
+                        drawLine(
+                            color = Color(0xFFFF6D00).copy(alpha = lavaPulse),
+                            start = Offset(center.x - w * 0.06f, center.y - h * 0.46f),
+                            end = Offset(center.x - w * 0.20f, center.y + h * 0.12f),
+                            strokeWidth = (w * 0.045f).coerceIn(2.5f, 6f),
+                            cap = StrokeCap.Round,
+                        )
+                        drawLine(
+                            color = Color(0xFFFFAB00).copy(alpha = lavaPulse * 0.9f),
+                            start = Offset(center.x + w * 0.08f, center.y - h * 0.46f),
+                            end = Offset(center.x + w * 0.22f, center.y + h * 0.05f),
+                            strokeWidth = (w * 0.036f).coerceIn(2f, 5f),
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                    // Glowing crater mouth
+                    val craterPulse = 0.78f + 0.22f * sin(animTime * 5f)
+                    drawOval(
+                        color = Color(0xFFFF6D00).copy(alpha = craterPulse),
+                        topLeft = Offset(center.x - w * 0.19f, center.y - h * 0.54f),
+                        size = Size(w * 0.38f, (h * 0.13f).coerceAtLeast(6f)),
+                    )
+                    drawOval(
+                        color = Color(0xFFFFEA00).copy(alpha = craterPulse * 0.85f),
+                        topLeft = Offset(center.x - w * 0.12f, center.y - h * 0.52f),
+                        size = Size(w * 0.24f, (h * 0.08f).coerceAtLeast(4f)),
+                    )
+                    // Animated translucent ash/smoke plume particles
+                    for (p in 0..3) {
+                        val t = ((animTime * 0.42f + p * 0.25f) % 1f)
+                        val smokeY = center.y - h * (0.56f + t * 0.65f)
+                        val smokeX = center.x + sin(animTime * 1.8f + p * 1.4f) * (w * 0.14f * t)
+                        val smokeR = w * (0.10f + t * 0.18f)
+                        drawCircle(
+                            color = Color(0xFFB0BEC5).copy(alpha = (1f - t) * 0.42f),
+                            radius = smokeR,
+                            center = Offset(smokeX, smokeY),
+                        )
+                    }
+                }
+                drawPath(conePath, color = Color.White.copy(alpha = 0.36f * alphaFactor), style = Stroke(width = 1.8f))
             }
         }
 
@@ -1536,30 +1801,52 @@ private fun DrawScope.drawGlossySphere(
     color: Color,
     alpha: Float = 1f,
 ) {
+    // Soft ambient glow halo
     drawCircle(
         color = color.copy(alpha = 0.22f * alpha),
-        radius = radius * 1.28f,
+        radius = radius * 1.32f,
         center = center,
     )
-    val specularCenter = Offset(center.x - radius * 0.36f, center.y - radius * 0.36f)
+    // Multi-stop Phong diffuse + core shadow gradient
+    val specularCenter = Offset(center.x - radius * 0.34f, center.y - radius * 0.36f)
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                Color.White.copy(alpha = 0.92f * alpha),
+                Color.White.copy(alpha = 0.90f * alpha),
+                color.copy(
+                    red = (color.red * 1.12f).coerceAtMost(1f),
+                    green = (color.green * 1.12f).coerceAtMost(1f),
+                    blue = (color.blue * 1.12f).coerceAtMost(1f),
+                    alpha = alpha,
+                ),
                 color.copy(alpha = alpha),
-                color.copy(red = color.red * 0.46f, green = color.green * 0.46f, blue = color.blue * 0.46f, alpha = alpha),
-                color.copy(red = color.red * 0.24f, green = color.green * 0.24f, blue = color.blue * 0.24f, alpha = alpha),
+                color.copy(red = color.red * 0.44f, green = color.green * 0.44f, blue = color.blue * 0.44f, alpha = alpha),
+                color.copy(red = color.red * 0.18f, green = color.green * 0.18f, blue = color.blue * 0.18f, alpha = alpha),
             ),
             center = specularCenter,
-            radius = radius * 1.68f,
+            radius = radius * 1.72f,
         ),
         radius = radius,
         center = center,
     )
+    // Sharp specular pinpoint highlight
+    drawCircle(
+        color = Color.White.copy(alpha = 0.86f * alpha),
+        radius = (radius * 0.15f).coerceIn(1.5f, 7f),
+        center = Offset(center.x - radius * 0.36f, center.y - radius * 0.38f),
+    )
+    // Subtle dark AO contour edge
+    drawCircle(
+        color = Color(0x33000000),
+        radius = radius,
+        center = center,
+        style = Stroke(width = (radius * 0.05f).coerceIn(1.0f, 2.2f)),
+    )
+    // Warm/cool lower Fresnel rim bounce light
     drawArc(
-        color = Color.White.copy(alpha = 0.28f * alpha),
-        startAngle = 15f,
-        sweepAngle = 75f,
+        color = Color.White.copy(alpha = 0.32f * alpha),
+        startAngle = 18f,
+        sweepAngle = 78f,
         useCenter = false,
         topLeft = Offset(center.x - radius * 0.92f, center.y - radius * 0.92f),
         size = Size(radius * 1.84f, radius * 1.84f),
@@ -1576,8 +1863,9 @@ private fun DrawScope.drawArcRing(
 ) {
     rotate(degrees = tiltDeg, pivot = center) {
         val startAngle = if (isBackHalf) 180f else 0f
+        // Outer translucent icy ring band
         drawArc(
-            color = Color(0xCCFFE0B2),
+            color = Color(0xAAFFE0B2),
             startAngle = startAngle,
             sweepAngle = 180f,
             useCenter = false,
@@ -1585,14 +1873,25 @@ private fun DrawScope.drawArcRing(
             size = Size(rx * 2f, ry * 2f),
             style = Stroke(width = (rx * 0.14f).coerceIn(4f, 11f), cap = StrokeCap.Round),
         )
+        // Dark Cassini division gap between outer and inner ring bands
         drawArc(
-            color = Color(0x77FFB300),
+            color = Color(0xAA0C1018),
             startAngle = startAngle,
             sweepAngle = 180f,
             useCenter = false,
-            topLeft = Offset(center.x - rx * 0.78f, center.y - ry * 0.78f),
-            size = Size(rx * 1.56f, ry * 1.56f),
-            style = Stroke(width = (rx * 0.07f).coerceIn(2f, 5f), cap = StrokeCap.Round),
+            topLeft = Offset(center.x - rx * 0.87f, center.y - ry * 0.87f),
+            size = Size(rx * 1.74f, ry * 1.74f),
+            style = Stroke(width = (rx * 0.032f).coerceIn(1.4f, 3.2f), cap = StrokeCap.Round),
+        )
+        // Inner warm dusty ring band
+        drawArc(
+            color = Color(0x99FFB300),
+            startAngle = startAngle,
+            sweepAngle = 180f,
+            useCenter = false,
+            topLeft = Offset(center.x - rx * 0.76f, center.y - ry * 0.76f),
+            size = Size(rx * 1.52f, ry * 1.52f),
+            style = Stroke(width = (rx * 0.08f).coerceIn(2.2f, 6f), cap = StrokeCap.Round),
         )
     }
 }
@@ -1742,7 +2041,22 @@ private fun DrawScope.drawFloating3DLabels(
     selectedPartId: String?,
     textMeasurer: TextMeasurer,
 ) {
-    projected.sortedBy { it.sz }.forEach { p ->
+    data class LabelPlan(
+        val proj: Projected3DPart,
+        val measured: androidx.compose.ui.text.TextLayoutResult,
+        val isSelected: Boolean,
+        val pillW: Float,
+        val pillH: Float,
+        val x: Float,
+        var y: Float,
+        val placeBelow: Boolean,
+    )
+
+    val padH = 8f
+    val padV = 4f
+    val maxY = (size.height - 36f).coerceAtLeast(16f)
+
+    val plans = projected.sortedBy { it.sz }.map { p ->
         val label = p.part.subtitleTagBn.ifBlank { p.part.nameBn.substringBefore(" (").take(14) }
         val isSelected = p.part.id == selectedPartId
         val measured = textMeasurer.measure(
@@ -1753,43 +2067,65 @@ private fun DrawScope.drawFloating3DLabels(
                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
             ),
         )
-        val padH = 8f
-        val padV = 4f
         val pillW = measured.size.width + padH * 2f
         val pillH = measured.size.height + padV * 2f
-
-        val targetX = (p.sx - pillW / 2f).coerceIn(8f, (size.width - pillW - 8f).coerceAtLeast(8f))
+        val x = (p.sx - pillW / 2f).coerceIn(8f, (size.width - pillW - 8f).coerceAtLeast(8f))
         val placeBelow = p.sy < size.height * 0.22f
-        val targetY = if (placeBelow) {
-            (p.sy + p.sr + 10f).coerceIn(8f, (size.height - pillH - 36f).coerceAtLeast(8f))
-        } else {
-            (p.sy - p.sr - pillH - 10f).coerceIn(8f, (size.height - pillH - 36f).coerceAtLeast(8f))
-        }
+        val rawY = if (placeBelow) p.sy + p.sr + 10f else p.sy - p.sr - pillH - 10f
+        LabelPlan(
+            proj = p,
+            measured = measured,
+            isSelected = isSelected,
+            pillW = pillW,
+            pillH = pillH,
+            x = x,
+            y = rawY.coerceIn(8f, (maxY - pillH).coerceAtLeast(8f)),
+            placeBelow = placeBelow,
+        )
+    }
 
-        val pillAnchor = Offset(targetX + pillW / 2f, if (placeBelow) targetY else targetY + pillH)
+    // Lightweight vertical repulsion pass so Bengali labels never pile over each other
+    val sortedByY = plans.sortedBy { it.y }
+    val minGap = 6f
+    for (i in sortedByY.indices) {
+        val cur = sortedByY[i]
+        for (j in 0 until i) {
+            val prev = sortedByY[j]
+            val overlapX = cur.x < prev.x + prev.pillW + 4f && cur.x + cur.pillW + 4f > prev.x
+            if (overlapX && cur.y < prev.y + prev.pillH + minGap) {
+                cur.y = (prev.y + prev.pillH + minGap).coerceIn(8f, (maxY - cur.pillH).coerceAtLeast(8f))
+            }
+        }
+    }
+
+    plans.forEach { plan ->
+        val p = plan.proj
+        val pillAnchor = Offset(
+            plan.x + plan.pillW / 2f,
+            if (plan.y >= p.sy) plan.y else plan.y + plan.pillH,
+        )
         drawLine(
-            color = if (isSelected) Color(0xFFFFD54F) else Color(0x88FFFFFF),
+            color = if (plan.isSelected) Color(0xFFFFD54F) else Color(0x88FFFFFF),
             start = Offset(p.sx, p.sy),
             end = pillAnchor,
             strokeWidth = 1.4f,
         )
-
         drawRoundRect(
-            color = if (isSelected) Color(0xFFFFD54F) else Color(0xAA0A1628),
-            topLeft = Offset(targetX, targetY),
-            size = Size(pillW, pillH),
+            color = if (plan.isSelected) Color(0xFFFFD54F) else Color(0xBA0A1628),
+            topLeft = Offset(plan.x, plan.y),
+            size = Size(plan.pillW, plan.pillH),
             cornerRadius = CornerRadius(12f, 12f),
         )
         drawRoundRect(
-            color = if (isSelected) Color.White else Color(0x5580DEEA),
-            topLeft = Offset(targetX, targetY),
-            size = Size(pillW, pillH),
+            color = if (plan.isSelected) Color.White else Color(0x6680DEEA),
+            topLeft = Offset(plan.x, plan.y),
+            size = Size(plan.pillW, plan.pillH),
             cornerRadius = CornerRadius(12f, 12f),
             style = Stroke(width = 1.2f),
         )
         drawText(
-            textLayoutResult = measured,
-            topLeft = Offset(targetX + padH, targetY + padV),
+            textLayoutResult = plan.measured,
+            topLeft = Offset(plan.x + padH, plan.y + padV),
         )
     }
 }

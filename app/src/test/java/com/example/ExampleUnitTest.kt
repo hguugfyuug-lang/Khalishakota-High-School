@@ -3,6 +3,7 @@ package com.example
 import com.example.core.AiApiProvider
 import com.example.core.FocusLockManager
 import com.example.core.Math300Progress
+import com.example.core.OfflineStudyKnowledgeBase
 import com.example.core.ParentReportHelper
 import com.example.core.WeeklyParentReportManager
 import com.example.data.model.BoardPriorityCatalog
@@ -279,5 +280,46 @@ class ExampleUnitTest {
         assertFalse(modelTurn.isUser)
         assertEquals("সব বিষয়", modelTurn.subjectTag)
         assertTrue(userTurn.id != modelTurn.id)
+    }
+
+    @Test
+    fun fastCandidateModels_and_offlineKnowledgeBase_workCorrectly() {
+        assertTrue(AiApiProvider.fastCandidateModels(AiApiProvider.GEMINI).isNotEmpty())
+        assertTrue(AiApiProvider.fastCandidateModels(AiApiProvider.GROQ).isNotEmpty())
+        assertTrue(AiApiProvider.fastCandidateModels(AiApiProvider.OPENAI).isNotEmpty())
+        assertTrue(AiApiProvider.fastCandidateModels(AiApiProvider.OPENROUTER).isNotEmpty())
+        assertTrue(AiApiProvider.fastCandidateModels(AiApiProvider.DEEPSEEK).isNotEmpty())
+        assertTrue(AiApiProvider.fastCandidateModels(AiApiProvider.ANTHROPIC).isNotEmpty())
+        assertTrue(AiApiProvider.fastCandidateModels(AiApiProvider.CUSTOM_OPENAI).isEmpty())
+
+        assertTrue(OfflineStudyKnowledgeBase.isOffTopicForStudyTalk("free fire game khelbo"))
+        assertFalse(OfflineStudyKnowledgeBase.isOffTopicForStudyTalk("নিউটনের সূত্র বুঝিয়ে দাও"))
+
+        val offTopicReply = OfflineStudyKnowledgeBase.buildOfflineStudyTalkReply(
+            studentClass = 10,
+            subjectFocus = "সব বিষয়",
+            userMessage = "free fire game khelbo",
+        )
+        assertTrue(offTopicReply.contains("পড়াশোনা") || offTopicReply.contains("শুধু"))
+
+        val newtonReply = OfflineStudyKnowledgeBase.buildOfflineStudyTalkReply(
+            studentClass = 9,
+            subjectFocus = "পদার্থবিজ্ঞান",
+            userMessage = "নিউটনের সূত্র বলো",
+        )
+        assertTrue(newtonReply.contains("F = ma"))
+
+        val heartMatch = OfflineStudyKnowledgeBase.matchBuiltin3DScene("human heart")
+        assertEquals("human_heart", heartMatch?.id)
+
+        val offlinePaper = OfflineStudyKnowledgeBase.buildOfflineExamPaper(
+            subjectName = "সাধারণ গণিত",
+            chapterTitle = "অধ্যায় ৩",
+            pageRange = "1-10",
+            questionType = QuestionType.POST_STUDY_FULL,
+        )
+        assertEquals(10, offlinePaper.mcqs.size)
+        assertEquals(1, offlinePaper.writtenQuestions.count { it.isCreativeCq })
+        assertEquals(5, offlinePaper.writtenQuestions.count { !it.isCreativeCq })
     }
 }

@@ -15,6 +15,7 @@ import com.example.core.FocusLockStage
 import com.example.core.FocusLockState
 import com.example.core.Math300Progress
 import com.example.core.MathProgressPreferences
+import com.example.core.OfflineStudyKnowledgeBase
 import com.example.core.ParentReportHelper
 import com.example.core.PdfTextbookHelper
 import com.example.core.StudyAlarmConfig
@@ -157,6 +158,8 @@ class StudyViewModel(
 
     val apiConfig: StateFlow<UniversalApiConfig> = apiKeyPrefs.apiConfigFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000L), UniversalApiConfig())
+
+    val activeModelStatus: StateFlow<String> = aiRepo.activeModelStatus
 
     val allSubjectEvaluation: StateFlow<AllSubjectEvaluation> = examsState
         .map { state ->
@@ -829,10 +832,18 @@ class StudyViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Tutor failed [${StudyAiRepository.causeChainSummary(e)}]", e)
-                _tutorUiState.value = AiTextUiState.Error(
-                    StudyAiRepository.describeAiErrorBn(e, "ব্যাখ্যা তৈরি করা যায়নি।")
+                Log.w(TAG, "Tutor online failed [${StudyAiRepository.causeChainSummary(e)}]; using offline note")
+                aiRepo.markOfflineStatus()
+                val offlineAnswer = OfflineStudyKnowledgeBase.buildOfflineTutorExplanation(
+                    studentClass = profile.studentClass,
+                    subjectName = subjectName,
+                    chapterTitle = chapterTitle,
+                    question = question,
                 )
+                _tutorUiState.value = AiTextUiState.Success(offlineAnswer)
+                if (StudyAiRepository.isApiSetupRequiredError(e)) {
+                    _snackbarMessage.value = "অফলাইন নোট দেখানো হয়েছে। লাইভ উত্তরের জন্য API সেটআপ করুন।"
+                }
             }
         }
     }
@@ -887,10 +898,19 @@ class StudyViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Exam generation failed [${StudyAiRepository.causeChainSummary(e)}]", e)
-                _examPaperState.value = ExamPaperUiState.Error(
-                    StudyAiRepository.describeAiErrorBn(e, "প্রশ্ন তৈরি করা যায়নি।")
+                Log.w(TAG, "Exam online failed [${StudyAiRepository.causeChainSummary(e)}]; loading offline paper")
+                aiRepo.markOfflineStatus()
+                val offlinePaper = OfflineStudyKnowledgeBase.buildOfflineExamPaper(
+                    subjectName = subjectName,
+                    chapterTitle = chapterTitle,
+                    pageRange = pageRange,
+                    questionType = questionType,
                 )
+                _examPaperState.value = ExamPaperUiState.Ready(offlinePaper)
+                _snackbarMessage.value = "অফলাইন প্রশ্নব্যাংক থেকে পরীক্ষা তৈরি হয়েছে।"
+                if (profile.voiceEnabled) {
+                    voiceCoach.speak("অফলাইন প্রশ্নব্যাংক থেকে $subjectName পরীক্ষা শুরু হয়েছে। সময় ${offlinePaper.timeLimitMinutes} মিনিট।")
+                }
             }
         }
     }
@@ -1483,28 +1503,57 @@ class StudyViewModel(
                     _studyTalkStreamState.value = AiTextUiState.Streaming(streamed)
                 }
                 if (finalReply.isNotBlank()) {
+                    val badge = aiRepo.activeModelStatus.value.ifBlank { "⚡ অনলাইন AI" }
                     _studyTalkMessages.value = _studyTalkMessages.value + StudyChatTurn(
                         isUser = false,
                         text = finalReply,
                         subjectTag = subject,
+                        isOffline = false,
+                        modelBadge = badge,
                     )
                     _studyTalkStreamState.value = AiTextUiState.Idle
                     if (_studyTalkAutoVoice.value && profile.voiceEnabled) {
                         voiceCoach.speak(finalReply.take(550))
                     }
                 } else {
-                    _studyTalkStreamState.value = AiTextUiState.Error("শিক্ষক কোনো উত্তর দিতে পারেননি। আবার চেষ্টা করো।")
+                    aiRepo.markOfflineStatus()
+                    val offlineReply = OfflineStudyKnowledgeBase.buildOfflineStudyTalkReply(
+                        studentClass = profile.studentClass,
+                        subjectFocus = subject,
+                        userMessage = clean,
+                    )
+                    _studyTalkMessages.value = _studyTalkMessages.value + StudyChatTurn(
+                        isUser = false,
+                        text = offlineReply,
+                        subjectTag = subject,
+                        isOffline = true,
+                        modelBadge = "অফলাইন নোট",
+                    )
+                    _studyTalkStreamState.value = AiTextUiState.Idle
+                    if (_studyTalkAutoVoice.value && profile.voiceEnabled) {
+                        voiceCoach.speak(offlineReply.take(450))
+                    }
                 }
-            } catch (e: TimeoutCancellationException) {
-                _studyTalkStreamState.value = AiTextUiState.Error("উত্তর আসতে সময় বেশি লেগেছে। আবার বলো বা লেখো।")
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Study talk failed [${StudyAiRepository.causeChainSummary(e)}]", e)
-                val msg = StudyAiRepository.describeAiErrorBn(e, "কথা বলা যায়নি। আবার চেষ্টা করো।")
-                _studyTalkStreamState.value = AiTextUiState.Error(msg)
-                if (StudyAiRepository.isApiSetupRequiredError(e)) {
-                    _snackbarMessage.value = msg
+                Log.w(TAG, "Study talk online failed [${StudyAiRepository.causeChainSummary(e)}]; using offline reply")
+                aiRepo.markOfflineStatus()
+                val offlineReply = OfflineStudyKnowledgeBase.buildOfflineStudyTalkReply(
+                    studentClass = profile.studentClass,
+                    subjectFocus = subject,
+                    userMessage = clean,
+                )
+                _studyTalkMessages.value = _studyTalkMessages.value + StudyChatTurn(
+                    isUser = false,
+                    text = offlineReply,
+                    subjectTag = subject,
+                    isOffline = true,
+                    modelBadge = "অফলাইন নোট",
+                )
+                _studyTalkStreamState.value = AiTextUiState.Idle
+                if (_studyTalkAutoVoice.value && profile.voiceEnabled) {
+                    voiceCoach.speak(offlineReply.take(450))
                 }
             }
         }
@@ -1524,14 +1573,17 @@ class StudyViewModel(
         apiKey: String,
         baseUrl: String,
         modelName: String,
+        autoFastModel: Boolean = true,
     ) {
         viewModelScope.launch {
-            apiKeyPrefs.saveUniversalApiSettings(provider, apiKey, baseUrl, modelName)
+            apiKeyPrefs.saveUniversalApiSettings(provider, apiKey, baseUrl, modelName, autoFastModel)
             _apiTestStatus.value = null
             val eff = AiApiProvider.resolveEffectiveProvider(provider, apiKey, baseUrl)
             val savedModel = StudyAiRepository.normalizeModelForProvider(eff, modelName)
             _snackbarMessage.value = if (apiKey.isBlank() && baseUrl.isBlank()) {
-                "বিল্ট-ইন Firebase AI মোড ('$savedModel') পুরো অ্যাপের জন্য সক্রিয় হয়েছে।"
+                "বিল্ট-ইন Firebase AI মোড ('$savedModel') সক্রিয় হয়েছে।"
+            } else if (autoFastModel) {
+                "${eff.labelBn} সংরক্ষণ হয়েছে! সবচেয়ে দ্রুত সাড়া দেওয়া মডেল স্বয়ংক্রিয়ভাবে চলবে।"
             } else {
                 "${eff.labelBn} সংরক্ষণ হয়েছে! পুরো অ্যাপ এখন '$savedModel' মডেলে চলবে।"
             }
@@ -1544,6 +1596,7 @@ class StudyViewModel(
             apiKey = apiKey,
             baseUrl = apiConfig.value.baseUrl,
             modelName = modelName,
+            autoFastModel = apiConfig.value.autoFastModel,
         )
     }
 
@@ -1552,16 +1605,22 @@ class StudyViewModel(
         apiKey: String,
         baseUrl: String,
         modelName: String,
+        autoFastModel: Boolean = true,
     ) {
         viewModelScope.launch {
             _isTestingApi.value = true
-            _apiTestStatus.value = "API সংযোগ পরীক্ষা করা হচ্ছে..."
-            apiKeyPrefs.saveUniversalApiSettings(provider, apiKey, baseUrl, modelName)
+            _apiTestStatus.value = if (autoFastModel) {
+                "সবচেয়ে দ্রুত মডেল স্বয়ংক্রিয়ভাবে খোঁজা হচ্ছে..."
+            } else {
+                "API সংযোগ পরীক্ষা করা হচ্ছে..."
+            }
+            apiKeyPrefs.saveUniversalApiSettings(provider, apiKey, baseUrl, modelName, autoFastModel)
             val result = aiRepo.testCustomApiConnection(
                 apiKey = apiKey,
                 modelName = modelName,
                 provider = provider,
                 baseUrl = baseUrl,
+                autoFastModel = autoFastModel,
             )
             _isTestingApi.value = false
             _apiTestStatus.value = if (result.isSuccess) {
@@ -1652,16 +1711,13 @@ class StudyViewModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val builtinMatch = if (StudyAiRepository.isApiSetupRequiredError(e)) {
-                    findMatchingBuiltin3DScene(clean)
-                } else {
-                    null
-                }
+                val builtinMatch = OfflineStudyKnowledgeBase.matchBuiltin3DScene(clean)
                 if (builtinMatch != null) {
+                    aiRepo.markOfflineStatus()
                     _science3DScene.value = builtinMatch
                     _selected3DPartId.value = builtinMatch.parts.firstOrNull()?.id
                     _isFullscreen3DOpen.value = true
-                    _snackbarMessage.value = "অফলাইন 3D মডেল (${builtinMatch.titleBn}) লোড হয়েছে। কাস্টম বিষয়ের জন্য API সেটআপ করুন।"
+                    _snackbarMessage.value = "অফলাইন 3D মডেল (${builtinMatch.titleBn}) চালু হয়েছে!"
                 } else {
                     Log.e(TAG, "3D scene generation failed [${StudyAiRepository.causeChainSummary(e)}]", e)
                     _snackbarMessage.value = StudyAiRepository.describeAiErrorBn(e, "3D মডেল তৈরি করা যায়নি।")

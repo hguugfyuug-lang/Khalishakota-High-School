@@ -103,6 +103,39 @@ enum class AiApiProvider(
                 else -> GEMINI
             }
         }
+        fun fastCandidateModels(provider: AiApiProvider): List<String> = when (provider) {
+            GEMINI, AUTO -> listOf(
+                "gemini-2.5-flash-lite",
+                "gemini-2.5-flash",
+                "gemini-2.0-flash",
+                "gemini-2.0-flash-lite",
+            )
+            GROQ -> listOf(
+                "llama-3.1-8b-instant",
+                "llama-3.3-70b-versatile",
+                "gemma2-9b-it",
+            )
+            OPENAI -> listOf(
+                "gpt-4o-mini",
+                "gpt-4.1-mini",
+                "gpt-4.1-nano",
+            )
+            OPENROUTER -> listOf(
+                "google/gemini-2.5-flash",
+                "google/gemini-2.0-flash-001",
+                "meta-llama/llama-3.3-70b-instruct:free",
+                "deepseek/deepseek-chat-v3-0324:free",
+            )
+            DEEPSEEK -> listOf(
+                "deepseek-chat",
+                "deepseek-reasoner",
+            )
+            ANTHROPIC -> listOf(
+                "claude-3-5-haiku-latest",
+                "claude-3-5-sonnet-latest",
+            )
+            CUSTOM_OPENAI -> emptyList()
+        }
     }
 }
 
@@ -111,9 +144,15 @@ data class UniversalApiConfig(
     val apiKey: String = "",
     val baseUrl: String = "",
     val modelName: String = "gemini-2.5-flash",
+    val autoFastModel: Boolean = true,
+    val fastestDetectedModel: String = "",
+    val fastestLatencyMs: Long = 0L,
 ) {
     val effectiveProvider: AiApiProvider
         get() = AiApiProvider.resolveEffectiveProvider(provider, apiKey, baseUrl)
+
+    val activeModelDisplay: String
+        get() = if (autoFastModel && fastestDetectedModel.isNotBlank()) fastestDetectedModel else modelName
 
     val isCustomConfigured: Boolean
         get() = apiKey.isNotBlank() || (baseUrl.isNotBlank() && effectiveProvider == AiApiProvider.CUSTOM_OPENAI)
@@ -127,6 +166,9 @@ class ApiKeyPreferences(context: Context) {
         val CUSTOM_MODEL_NAME = stringPreferencesKey("custom_model_name")
         val CUSTOM_PROVIDER = stringPreferencesKey("custom_api_provider")
         val CUSTOM_BASE_URL = stringPreferencesKey("custom_api_base_url")
+        val AUTO_FAST_MODEL = booleanPreferencesKey("auto_fast_model")
+        val FASTEST_DETECTED_MODEL = stringPreferencesKey("fastest_detected_model")
+        val FASTEST_LATENCY_MS = stringPreferencesKey("fastest_latency_ms")
         val IS_GUEST_MODE = booleanPreferencesKey("is_guest_mode")
     }
 
@@ -145,11 +187,17 @@ class ApiKeyPreferences(context: Context) {
         val model = prefs[Keys.CUSTOM_MODEL_NAME].orEmpty().ifBlank {
             AiApiProvider.resolveEffectiveProvider(provider, key, baseUrl).defaultModel
         }
+        val autoFast = prefs[Keys.AUTO_FAST_MODEL] ?: true
+        val fastest = prefs[Keys.FASTEST_DETECTED_MODEL].orEmpty()
+        val latency = prefs[Keys.FASTEST_LATENCY_MS]?.toLongOrNull() ?: 0L
         UniversalApiConfig(
             provider = provider,
             apiKey = key,
             baseUrl = baseUrl,
             modelName = model,
+            autoFastModel = autoFast,
+            fastestDetectedModel = fastest,
+            fastestLatencyMs = latency,
         )
     }
 
@@ -175,6 +223,7 @@ class ApiKeyPreferences(context: Context) {
             apiKey = apiKey,
             baseUrl = current.baseUrl,
             modelName = modelName,
+            autoFastModel = current.autoFastModel,
         )
     }
 
@@ -183,6 +232,7 @@ class ApiKeyPreferences(context: Context) {
         apiKey: String,
         baseUrl: String,
         modelName: String,
+        autoFastModel: Boolean = true,
     ) {
         val cleanKey = apiKey
             .replace(Regex("(?i)^Bearer\\s+"), "")
@@ -194,10 +244,32 @@ class ApiKeyPreferences(context: Context) {
             .removePrefix("models/")
             .ifBlank { effective.defaultModel }
         appContext.apiSettingsDataStore.edit { prefs ->
+            val prevKey = prefs[Keys.CUSTOM_GEMINI_API_KEY].orEmpty()
+            val prevProvider = prefs[Keys.CUSTOM_PROVIDER].orEmpty()
             prefs[Keys.CUSTOM_PROVIDER] = provider.name
             prefs[Keys.CUSTOM_GEMINI_API_KEY] = cleanKey
             prefs[Keys.CUSTOM_BASE_URL] = cleanUrl
             prefs[Keys.CUSTOM_MODEL_NAME] = cleanModel
+            prefs[Keys.AUTO_FAST_MODEL] = autoFastModel
+            if (prevKey != cleanKey || prevProvider != provider.name) {
+                prefs[Keys.FASTEST_DETECTED_MODEL] = ""
+                prefs[Keys.FASTEST_LATENCY_MS] = "0"
+            }
+        }
+    }
+
+    suspend fun saveFastestDetectedModel(modelName: String, latencyMs: Long) {
+        val clean = modelName.trim().removePrefix("models/")
+        if (clean.isBlank()) return
+        appContext.apiSettingsDataStore.edit { prefs ->
+            prefs[Keys.FASTEST_DETECTED_MODEL] = clean
+            prefs[Keys.FASTEST_LATENCY_MS] = latencyMs.coerceAtLeast(1L).toString()
+        }
+    }
+
+    suspend fun setAutoFastModel(enabled: Boolean) {
+        appContext.apiSettingsDataStore.edit { prefs ->
+            prefs[Keys.AUTO_FAST_MODEL] = enabled
         }
     }
 

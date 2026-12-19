@@ -301,6 +301,7 @@ fun MainStudyShell(
     val pendingExamPages by viewModel.pendingExamPages.collectAsStateWithLifecycle()
 
     val apiConfig by viewModel.apiConfig.collectAsStateWithLifecycle()
+    val activeModelStatus by viewModel.activeModelStatus.collectAsStateWithLifecycle()
     val allSubjectEvaluation by viewModel.allSubjectEvaluation.collectAsStateWithLifecycle()
     val studiedSectionNote by viewModel.studiedSectionNote.collectAsStateWithLifecycle()
     val readyForPostStudyExam by viewModel.readyForPostStudyExam.collectAsStateWithLifecycle()
@@ -570,6 +571,7 @@ fun MainStudyShell(
                                 studyTalkStreamState = studyTalkStreamState,
                                 studyTalkSubject = studyTalkSubject,
                                 studyTalkAutoVoice = studyTalkAutoVoice,
+                                studyTalkModelStatus = activeModelStatus,
                                 isSpeaking = isSpeaking,
                                 onChangeSubMode = { booksSubMode = it },
                                 onSelectBook = viewModel::selectBook,
@@ -652,8 +654,12 @@ fun MainStudyShell(
                                 onExportPdfReport = viewModel::exportPdfReportCardToUri,
                                 onEditProfile = { showProfileDialog = true },
                                 onSaveLifetimeMemory = viewModel::saveLifetimeMemory,
-                                onSaveUniversalApi = viewModel::saveUniversalApiSettings,
-                                onTestUniversalApi = viewModel::testUniversalApiSettings,
+                                onSaveUniversalApi = { p, k, u, m ->
+                                    viewModel.saveUniversalApiSettings(p, k, u, m, apiConfig.autoFastModel)
+                                },
+                                onTestUniversalApi = { p, k, u, m ->
+                                    viewModel.testUniversalApiSettings(p, k, u, m, apiConfig.autoFastModel)
+                                },
                                 onSignOut = {
                                     if (isGuestMode) {
                                         onExitSession()

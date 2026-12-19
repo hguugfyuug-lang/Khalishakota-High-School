@@ -83,6 +83,7 @@ fun StudyTalkSection(
     streamState: AiTextUiState,
     selectedSubject: String,
     autoVoiceEnabled: Boolean,
+    activeModelStatus: String = "",
     isSpeaking: Boolean,
     onSelectSubject: (String) -> Unit,
     onToggleAutoVoice: (Boolean) -> Unit,
@@ -210,7 +211,11 @@ fun StudyTalkSection(
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                     Text(
-                        text = "বাইরের গল্প/আড্ডা নিষেধ • $selectedSubject",
+                        text = if (activeModelStatus.isNotBlank()) {
+                            "বাইরের গল্প নিষেধ • $activeModelStatus"
+                        } else {
+                            "বাইরের গল্প/আড্ডা নিষেধ • অফলাইনেও চলবে"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -596,13 +601,25 @@ private fun StudyChatBubble(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = if (turn.subjectTag == "সব বিষয়") "শিক্ষা গুরু" else "শিক্ষা গুরু • ${turn.subjectTag}",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.weight(1f),
-                        )
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (turn.subjectTag == "সব বিষয়") "শিক্ষা গুরু" else "শিক্ষা গুরু • ${turn.subjectTag}",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            if (turn.modelBadge.isNotBlank()) {
+                                Text(
+                                    text = turn.modelBadge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (turn.isOffline) {
+                                        MaterialTheme.colorScheme.tertiary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = { if (isSpeaking) onStopSpeaking() else onSpeakText(turn.text) },
                             modifier = Modifier.size(48.dp),
